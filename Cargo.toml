@@ -8,6 +8,7 @@ license = "MIT"
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
 dirs = "6"
+png = "0.18.1"
 
 [profile.release]
 opt-level = "s"
@@ -15,3 +16,9 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[target.'cfg(windows)'.dependencies]
+tray-icon = "0.28"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

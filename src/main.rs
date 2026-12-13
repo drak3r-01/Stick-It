@@ -1,35 +1,43 @@
-#![cfg_attr(all(not(debug_assertions), windows), windows_subsystem = "windows")]
-
+mod icon;
 mod md;
 mod store;
+mod tray;
 
 use eframe::egui::{self, vec2, Align, Color32, FontData, FontDefinitions, FontFamily, Id, Key, KeyboardShortcut,
-                   Layout, Modifiers, Rect, Sense, TextEdit, UiBuilder, ViewportBuilder, ViewportCommand, ViewportId};
+                   Layout, Modifiers, Rect, Sense, TextEdit, UiBuilder, ViewportBuilder, ViewportCommand, ViewportId, WindowLevel};
+use egui::containers::menu::{MenuButton, MenuConfig};
+use egui::PopupCloseBehavior;
 use std::{path::PathBuf, sync::Arc, time::{Duration, Instant}};
 use store::{Note, PALETTE};
 
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 
-enum Act { New, Close, Delete }
+enum Act { New, Close, Delete, Manager }
 
 struct App {
     dir: PathBuf,
     notes: Vec<Note>,
     dir_edit: String,
     msg: String,
+    show_manager: bool,
+    tray: Option<tray::Tray>,
+    icon: Arc<egui::IconData>,
 }
 
 fn main() -> eframe::Result {
     eframe::run_native(
         "Stick-It",
         eframe::NativeOptions {
-            viewport: ViewportBuilder::default().with_inner_size([260.0, 380.0]).with_min_inner_size([220.0, 200.0]).with_app_id("stick-it"),
+            // Fenêtre « hôte » invisible (1 px, transparente, hors écran) : elle garde l'application en vie
+            // et fait tourner les notes, même quand la fenêtre principale est fermée.
+            viewport: ViewportBuilder::default().with_inner_size([1.0, 1.0]).with_position([-10000.0, -10000.0])
+                .with_decorations(false).with_transparent(true).with_taskbar(false).with_mouse_passthrough(true).with_app_id("stick-it").with_icon(icon::window_icon()),
             ..Default::default()
         },
         Box::new(|cc| {
             setup_fonts(&cc.egui_ctx);
             cc.egui_ctx.set_visuals(egui::Visuals::light());
-            Ok(Box::new(App::new()))
+            Ok(Box::new(App::new(&cc.egui_ctx)))
         }),
     )
 }
@@ -46,8 +54,10 @@ fn setup_fonts(ctx: &egui::Context) {
     ctx.set_fonts(f);
 }
 
+fn level(pinned: bool) -> WindowLevel { if pinned { WindowLevel::AlwaysOnTop } else { WindowLevel::AlwaysOnBottom } }
+
 impl App {
-    fn new() -> Self {
+    fn new(ctx: &egui::Context) -> Self {
         let dir = store::notes_dir();
         let mut notes = store::load_dir(&dir);
         if notes.is_empty() {
@@ -55,7 +65,10 @@ impl App {
             let _ = n.save(&dir);
             notes.push(n);
         }
-        App { dir_edit: dir.to_string_lossy().into(), dir, notes, msg: String::new() }
+        let tray = tray::Tray::new(ctx);
+        // Sans icône de notification, la fenêtre principale reste le seul moyen de gérer les notes.
+        let show_manager = tray.is_none();
+        App { dir_edit: dir.to_string_lossy().into(), dir, notes, msg: String::new(), show_manager, tray, icon: icon::window_icon() }
     }
 
     fn add_note(&mut self) {
@@ -83,38 +96,10 @@ impl App {
         self.dir = new;
         self.msg = "Dossier mis à jour, notes déplacées.".into();
     }
-}
 
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-        let mut acts: Vec<(usize, Act)> = vec![];
-        for (i, n) in self.notes.iter_mut().enumerate().filter(|(_, n)| n.open) {
-            let mut b = ViewportBuilder::default().with_decorations(false).with_title(n.title())
-                .with_inner_size(n.size).with_min_inner_size([240.0, 140.0]).with_taskbar(false).with_app_id("stick-it");
-            if let Some(p) = n.pos { b = b.with_position(p); }
-            if n.pinned { b = b.with_always_on_top(); }
-            let pinned = n.pinned;
-            ctx.show_viewport_immediate(ViewportId::from_hash_of(&n.id), b, |ui, _| {
-                if let Some(a) = note_ui(ui, n) { acts.push((i, a)); }
-                if pinned != n.pinned {
-                    let lvl = if n.pinned { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal };
-                    ui.ctx().send_viewport_cmd(ViewportCommand::WindowLevel(lvl));
-                }
-            });
-        }
-        let mut new_note = false;
-        for (i, a) in acts.into_iter().rev() {
-            match a {
-                Act::New => new_note = true,
-                Act::Close => { self.notes[i].open = false; self.notes[i].dirty = Some(Instant::now()); }
-                Act::Delete => self.notes.remove(i).trash(&self.dir),
-            }
-        }
-        if new_note { self.add_note(); }
-
+    fn manager_ui(&mut self, ui: &mut egui::Ui) {
         ui.painter().rect_filled(ui.max_rect(), 0.0, ui.visuals().panel_fill);
-        egui::Frame::new().fill(Color32::TRANSPARENT).inner_margin(12.0).show(ui, |ui| {
+        egui::Frame::new().inner_margin(12.0).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("Stick-It");
                 if ui.button("+ Nouvelle note").clicked() { self.add_note(); }
@@ -127,7 +112,7 @@ impl eframe::App for App {
                         let (rect, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
                         ui.painter().rect_filled(rect, 3.0, Color32::from_rgb(r, g, b));
                         ui.painter().rect_stroke(rect, 3.0, egui::Stroke::new(1.0, Color32::from_gray(150)), egui::StrokeKind::Inside);
-                        if ui.selectable_label(n.open, n.title()).clicked() {
+                        if ui.selectable_label(n.open, n.title()).on_hover_text("Afficher / masquer").clicked() {
                             n.open = !n.open;
                             n.dirty = Some(Instant::now());
                         }
@@ -140,6 +125,60 @@ impl eframe::App for App {
             if ui.button("Appliquer").clicked() { self.change_dir(); }
             if !self.msg.is_empty() { ui.small(&self.msg); }
         });
+    }
+}
+
+impl eframe::App for App {
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] { [0.0; 4] }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let manager = ViewportId::from_hash_of("manager");
+        let mut new_note = false;
+        let cmds: Vec<_> = self.tray.iter().flat_map(|t| t.poll()).collect();
+        for c in cmds {
+            match c {
+                tray::Cmd::Show => { self.show_manager = true; ctx.send_viewport_cmd_to(manager, ViewportCommand::Focus); }
+                tray::Cmd::New => new_note = true,
+                tray::Cmd::Quit => { self.save_dirty(true); ctx.send_viewport_cmd(ViewportCommand::Close); }
+            }
+        }
+
+        let mut acts: Vec<(usize, Act)> = vec![];
+        for (i, n) in self.notes.iter_mut().enumerate().filter(|(_, n)| n.open) {
+            let mut b = ViewportBuilder::default().with_decorations(false).with_title(n.title()).with_window_level(level(n.pinned))
+                .with_inner_size(n.size).with_min_inner_size([200.0, 140.0]).with_taskbar(false).with_app_id("stick-it").with_icon(self.icon.clone());
+            if let Some(p) = n.pos { b = b.with_position(p); }
+            let pinned = n.pinned;
+            ctx.show_viewport_immediate(ViewportId::from_hash_of(&n.id), b, |ui, _| {
+                if let Some(a) = note_ui(ui, n) { acts.push((i, a)); }
+                if pinned != n.pinned { ui.ctx().send_viewport_cmd(ViewportCommand::WindowLevel(level(n.pinned))); }
+            });
+        }
+        for (i, a) in acts.into_iter().rev() {
+            match a {
+                Act::New => new_note = true,
+                Act::Manager => self.show_manager = true,
+                Act::Close => { self.notes[i].open = false; self.notes[i].dirty = Some(Instant::now()); }
+                Act::Delete => self.notes.remove(i).trash(&self.dir),
+            }
+        }
+        if new_note { self.add_note(); }
+
+        if !cfg!(windows) && self.tray.is_none() && !self.notes.iter().any(|n| n.open) { self.show_manager = true; }
+        if self.show_manager {
+            let mut close = false;
+            let b = ViewportBuilder::default().with_title("Stick-It").with_inner_size([260.0, 380.0]).with_min_inner_size([220.0, 200.0]).with_app_id("stick-it").with_icon(self.icon.clone());
+            ctx.show_viewport_immediate(manager, b, |ui, _| {
+                close = ui.ctx().input(|i| i.viewport().close_requested());
+                self.manager_ui(ui);
+            });
+            if close {
+                self.show_manager = false;
+                // Sans icône de notification et sans note ouverte, plus rien ne resterait à l'écran.
+                if self.tray.is_none() && !self.notes.iter().any(|n| n.open) { ctx.send_viewport_cmd(ViewportCommand::Close); }
+            }
+        }
 
         self.save_dirty(false);
         if let Some(wait) = self.notes.iter().filter_map(|n| n.dirty).map(|t| SAVE_DELAY.saturating_sub(t.elapsed())).min() {
@@ -151,7 +190,7 @@ impl eframe::App for App {
 }
 
 #[derive(Clone, Copy)]
-enum Fmt { Wrap(&'static str), Prefix(&'static str) }
+enum Fmt { Wrap(&'static str), Prefix(&'static str), Block }
 
 fn note_ui(ui: &mut egui::Ui, n: &mut Note) -> Option<Act> {
     let ctx = ui.ctx().clone();
@@ -175,7 +214,8 @@ fn note_ui(ui: &mut egui::Ui, n: &mut Note) -> Option<Act> {
     }
     ui.scope_builder(UiBuilder::new().max_rect(bar.shrink2(vec2(6.0, 2.0))).layout(Layout::right_to_left(Align::Center)), |ui| {
         if ui.button("×").on_hover_text("Fermer (la note reste enregistrée)").clicked() { act = Some(Act::Close); }
-        ui.menu_button("≡", |ui| {
+        let cfg = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+        MenuButton::new("≡").config(cfg).ui(ui, |ui| {
             ui.label("Couleur");
             ui.horizontal_wrapped(|ui| {
                 for c in PALETTE {
@@ -190,7 +230,8 @@ fn note_ui(ui: &mut egui::Ui, n: &mut Note) -> Option<Act> {
             if ui.add(egui::Slider::new(&mut n.font, 10.0..=36.0).text("Taille")).changed() { n.dirty = Some(Instant::now()); }
             if ui.checkbox(&mut n.pinned, "Toujours au premier plan").changed() { n.dirty = Some(Instant::now()); }
             ui.separator();
-            if ui.button("Supprimer la note").clicked() { act = Some(Act::Delete); }
+            if ui.button("Gérer les notes…").clicked() { act = Some(Act::Manager); ui.close(); }
+            if ui.button("Supprimer la note").clicked() { act = Some(Act::Delete); ui.close(); }
         });
         if ui.button("+").on_hover_text("Nouvelle note").clicked() { act = Some(Act::New); }
     });
@@ -199,6 +240,13 @@ fn note_ui(ui: &mut egui::Ui, n: &mut Note) -> Option<Act> {
     let mut fmt: Option<Fmt> = None;
     let tools = Rect::from_min_size(bar.left_bottom() + vec2(6.0, 2.0), vec2(full.width() - 12.0, 24.0));
     ui.scope_builder(UiBuilder::new().max_rect(tools).layout(Layout::left_to_right(Align::Center)), |ui| {
+        // Défilement horizontal (molette, glisser) sans barre visible.
+        egui::ScrollArea::horizontal().scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+        ui.horizontal(|ui| {
+        if ui.rect_contains_pointer(tools) {
+            let dy = ctx.input(|i| i.smooth_scroll_delta.y);
+            if dy != 0.0 { ui.scroll_with_delta(vec2(dy, 0.0)); }
+        }
         let mut btn = |ui: &mut egui::Ui, label: egui::RichText, tip: &str, f: Fmt| {
             if ui.add(egui::Button::new(label).min_size(vec2(24.0, 20.0))).on_hover_text(tip).clicked() { fmt = Some(f); }
         };
@@ -211,6 +259,10 @@ fn note_ui(ui: &mut egui::Ui, n: &mut Note) -> Option<Act> {
         btn(ui, egui::RichText::new("T"), "Titre  # ", Fmt::Prefix("# "));
         btn(ui, egui::RichText::new("•"), "Liste  - ", Fmt::Prefix("- "));
         btn(ui, egui::RichText::new("[ ]"), "Case à cocher  - [ ] ", Fmt::Prefix("- [ ] "));
+        btn(ui, egui::RichText::new(">"), "Citation  > ", Fmt::Prefix("> "));
+        btn(ui, egui::RichText::new("```").monospace(), "Bloc de code", Fmt::Block);
+        });
+        });
     });
 
     // Zone de texte.
@@ -223,15 +275,50 @@ fn note_ui(ui: &mut egui::Ui, n: &mut Note) -> Option<Act> {
         ctx.memory_mut(|m| m.request_focus(id));
         n.dirty = Some(Instant::now());
     }
+    // État du curseur : ligne en édition (marqueurs visibles) et Entrée qui prolonge les listes.
+    let focused = ctx.memory(|m| m.has_focus(id));
+    let caret = if focused { TextEdit::load_state(&ctx, id).and_then(|st| st.cursor.char_range()) } else { None };
+    let mut cursor_line = None;
+    if let Some(r) = caret {
+        let (p, q) = (usize::from(r.primary.index), usize::from(r.secondary.index));
+        cursor_line = Some(n.text.chars().take(p).filter(|c| *c == '\n').count());
+        if p == q && ctx.input(|i| i.key_pressed(Key::Enter) && i.modifiers.is_none()) {
+            let mut t = n.text.clone();
+            if let Some(c) = md::continue_list(&mut t, p) {
+                ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+                n.text = t;
+                n.dirty = Some(Instant::now());
+                let mut st = TextEdit::load_state(&ctx, id).unwrap_or_default();
+                st.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(c))));
+                st.store(&ctx, id);
+            }
+        }
+    }
+
     let body = Rect::from_min_max(tools.left_bottom() + vec2(4.0, 6.0), full.max - vec2(8.0, 14.0));
+    let mut toggle = None;
     ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
-        let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| ui.fonts_mut(|f| f.layout_job(md::layout(buf.as_str(), &th, wrap)));
+        let overlays = std::cell::RefCell::new(vec![]);
+        let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
+            let (job, ov) = md::layout(buf.as_str(), &th, wrap, cursor_line);
+            *overlays.borrow_mut() = ov;
+            ui.fonts_mut(|f| f.layout_job(job))
+        };
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            let resp = ui.add(TextEdit::multiline(&mut n.text).id(id).frame(egui::Frame::NONE).desired_width(f32::INFINITY)
-                .min_size(ui.available_size()).hint_text("Écris ici… (markdown : # titre, **gras**, ==surligné==)").layouter(&mut layouter));
-            if resp.changed() { n.dirty = Some(Instant::now()); }
+            let out = TextEdit::multiline(&mut n.text).id(id).frame(egui::Frame::NONE).desired_width(f32::INFINITY)
+                .min_size(ui.available_size()).hint_text("Écris ici… (markdown : # titre, **gras**, ==surligné==)").layouter(&mut layouter).show(ui);
+            if out.response.changed() { n.dirty = Some(Instant::now()); }
+            toggle = draw_overlays(ui, &out, &overlays.borrow(), &th);
         });
     });
+    if let Some(i) = toggle {
+        // `i` : position (en caractères) du espace ou du x dans « [ ] ».
+        let at = n.text.char_indices().nth(i).map(|(b, c)| (b, c.len_utf8()));
+        if let Some((b, len)) = at {
+            n.text.replace_range(b..b + len, if &n.text[b..b + len] == " " { "x" } else { " " });
+            n.dirty = Some(Instant::now());
+        }
+    }
 
     // Poignée de redimensionnement (coin bas-droit).
     let grip = Rect::from_min_size(full.max - vec2(14.0, 14.0), vec2(14.0, 14.0));
@@ -281,6 +368,12 @@ fn apply_fmt(ctx: &egui::Context, id: Id, text: &mut String, f: Fmt) {
                 (a + n, b + n)
             }
         }
+        Fmt::Block => {
+            let (ba, bb) = (byte(a), byte(b));
+            let sel = text[ba..bb].to_string();
+            text.replace_range(ba..bb, &format!("```\n{sel}\n```"));
+            (a + 4, a + 4 + sel.chars().count())
+        }
         Fmt::Prefix(p) => {
             let ls = text[..byte(a)].rfind('\n').map_or(0, |i| i + 1);
             let shift = p.chars().count();
@@ -298,3 +391,47 @@ fn apply_fmt(ctx: &egui::Context, id: Id, text: &mut String, f: Fmt) {
 }
 
 const WELCOME: &str = "# Bienvenue dans Stick-It\n\nDu **gras**, de l'*italique*, du ++souligné++, du ~~barré~~ et du ==surligné==.\n\n- une liste\n- [ ] une case à cocher\n\n> une citation\n\nUtilise la barre d'outils ou Ctrl+B / I / U / H.\nLe menu ≡ change la couleur, la taille et le dossier des notes se règle dans la fenêtre principale.\n";
+
+/// Dessine puces, cases, barres de citation, filets et fonds de code ; renvoie la case cochée/décochée par un clic.
+fn draw_overlays(ui: &mut egui::Ui, out: &egui::text_edit::TextEditOutput, ov: &[md::Overlay], th: &md::Theme) -> Option<usize> {
+    use egui::text::CCursor;
+    use md::Kind::*;
+    let (gp, g) = (out.galley_pos, &out.galley);
+    let (left, right) = (ui.max_rect().left(), ui.max_rect().right());
+    let ink = th.text;
+    let mut toggled = None;
+    for o in ov {
+        let (a, e, l) = (g.pos_from_cursor(CCursor::new(o.start)), g.pos_from_cursor(CCursor::new(o.end)), g.pos_from_cursor(CCursor::new(o.line_end)));
+        let (top, bot, x0, x1) = (gp.y + a.min.y, gp.y + l.max.y, gp.x + a.min.x, gp.x + e.min.x);
+        let mid = gp.y + (a.min.y + a.max.y) / 2.0;
+        let p = ui.painter();
+        match o.kind {
+            CodeLine => { p.rect_filled(Rect::from_min_max(egui::pos2(left - 4.0, top), egui::pos2(right, bot)), 0.0, ink.gamma_multiply(0.08)); }
+            Rule => { p.line_segment([egui::pos2(left, mid), egui::pos2(right, mid)], egui::Stroke::new(1.5, ink.gamma_multiply(0.4))); }
+            Bullet => { p.circle_filled(egui::pos2((x0 + x1) / 2.0 - 1.0, mid), th.size * 0.13, ink); }
+            Quote(d) => {
+                for k in 0..d {
+                    let x = x0 + 2.0 + 7.0 * k as f32;
+                    p.rect_filled(Rect::from_min_max(egui::pos2(x, top), egui::pos2(x + 3.0, bot)), 1.5, ink.gamma_multiply(0.4));
+                }
+            }
+            Check(done) => {
+                let s = th.size * 0.85;
+                let r = Rect::from_min_size(egui::pos2(x0 + 2.0, mid - s / 2.0), vec2(s, s));
+                let resp = ui.interact(r.expand(3.0), ui.scope_id().with(("chk", o.start)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                let p = ui.painter();
+                if done {
+                    p.rect_filled(r, 3.0, ink.gamma_multiply(0.75));
+                    let bg = if ink.r() > 128 { Color32::from_gray(40) } else { Color32::WHITE };
+                    let st = egui::Stroke::new(1.8, bg);
+                    p.line_segment([r.left_top() + vec2(s * 0.22, s * 0.52), r.left_top() + vec2(s * 0.42, s * 0.72)], st);
+                    p.line_segment([r.left_top() + vec2(s * 0.42, s * 0.72), r.left_top() + vec2(s * 0.78, s * 0.28)], st);
+                } else {
+                    p.rect_stroke(r, 3.0, egui::Stroke::new(1.5, ink.gamma_multiply(0.75)), egui::StrokeKind::Inside);
+                }
+                if resp.clicked() { toggled = Some(o.end - 3); }
+            }
+        }
+    }
+    toggled
+}
