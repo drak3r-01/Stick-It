@@ -13,17 +13,9 @@ mod imp {
 
     pub struct Tray { _icon: TrayIcon, rx: Receiver<Cmd> }
 
-    /// Petit post-it jaune dessiné à la main (32x32).
     fn icon() -> Icon {
-        let mut px = Vec::with_capacity(32 * 32 * 4);
-        for y in 0..32u32 {
-            for x in 0..32u32 {
-                let fold = x + y > 52; // coin replié en bas à droite
-                let c = if fold { [226, 190, 60, 255] } else if y < 7 { [240, 200, 60, 255] } else { [255, 235, 120, 255] };
-                px.extend_from_slice(&if x < 2 || y < 2 || x > 29 || y > 29 { [150, 120, 20, 255] } else { c });
-            }
-        }
-        Icon::from_rgba(px, 32, 32).expect("icône valide")
+        let (px, w, h) = crate::icon::rgba(crate::icon::SMALL);
+        Icon::from_rgba(px, w, h).expect("icône valide")
     }
 
     impl Tray {

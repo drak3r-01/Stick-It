@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+<title>Logo</title>
+<rect width="256" height="256" rx="56" fill="#FFA81F"/>
+<g transform="translate(128 128) scale(1.2) translate(-128 -130)">
+<path fill="#FFF1A8" d="M60 56H196a8 8 0 0 1 8 8V160L160 204H60a8 8 0 0 1-8-8V64a8 8 0 0 1 8-8Z"/>
+<path fill="#F2C94C" d="M160 204V172a12 12 0 0 1 12-12h32Z"/>
+<path fill="none" stroke="#38260C" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" d="M88 124l28 28 52-56"/>
+</g>
+</svg>

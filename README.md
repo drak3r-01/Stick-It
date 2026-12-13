@@ -1,5 +1,7 @@
 # Stick-It
 
+<img src="assets/logo/png/icon-128.png" width="96" alt="logo">
+
 Post-it de bureau ultra légers, écrits en Rust (egui/glow, ~6 Mo, aucune dépendance runtime lourde).
 
 - **Une fenêtre par note**, sans bordure, déplaçable (barre du haut) et redimensionnable (coin bas-droit), absente de la barre des tâches et posée sur le bureau (option « Toujours au premier plan » dans le menu ≡).
@@ -12,4 +14,6 @@ Post-it de bureau ultra légers, écrits en Rust (egui/glow, ~6 Mo, aucune dépe
 ```
 cargo run --release
 ```
+Logo : `assets/logo` (kit complet) — icône des fenêtres, de la zone de notification et de l'exécutable Windows (`app.ico`).
+
 Linux : nécessite X11 ou Wayland (libxkbcommon). Windows/macOS : `cargo build --release`.

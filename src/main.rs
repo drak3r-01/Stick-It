@@ -1,3 +1,4 @@
+mod icon;
 mod md;
 mod store;
 mod tray;
@@ -20,6 +21,7 @@ struct App {
     msg: String,
     show_manager: bool,
     tray: Option<tray::Tray>,
+    icon: Arc<egui::IconData>,
 }
 
 fn main() -> eframe::Result {
@@ -29,7 +31,7 @@ fn main() -> eframe::Result {
             // Fenêtre « hôte » invisible (1 px, transparente, hors écran) : elle garde l'application en vie
             // et fait tourner les notes, même quand la fenêtre principale est fermée.
             viewport: ViewportBuilder::default().with_inner_size([1.0, 1.0]).with_position([-10000.0, -10000.0])
-                .with_decorations(false).with_transparent(true).with_taskbar(false).with_mouse_passthrough(true).with_app_id("stick-it"),
+                .with_decorations(false).with_transparent(true).with_taskbar(false).with_mouse_passthrough(true).with_app_id("stick-it").with_icon(icon::window_icon()),
             ..Default::default()
         },
         Box::new(|cc| {
@@ -66,7 +68,7 @@ impl App {
         let tray = tray::Tray::new(ctx);
         // Sans icône de notification, la fenêtre principale reste le seul moyen de gérer les notes.
         let show_manager = tray.is_none();
-        App { dir_edit: dir.to_string_lossy().into(), dir, notes, msg: String::new(), show_manager, tray }
+        App { dir_edit: dir.to_string_lossy().into(), dir, notes, msg: String::new(), show_manager, tray, icon: icon::window_icon() }
     }
 
     fn add_note(&mut self) {
@@ -145,7 +147,7 @@ impl eframe::App for App {
         let mut acts: Vec<(usize, Act)> = vec![];
         for (i, n) in self.notes.iter_mut().enumerate().filter(|(_, n)| n.open) {
             let mut b = ViewportBuilder::default().with_decorations(false).with_title(n.title()).with_window_level(level(n.pinned))
-                .with_inner_size(n.size).with_min_inner_size([200.0, 140.0]).with_taskbar(false).with_app_id("stick-it");
+                .with_inner_size(n.size).with_min_inner_size([200.0, 140.0]).with_taskbar(false).with_app_id("stick-it").with_icon(self.icon.clone());
             if let Some(p) = n.pos { b = b.with_position(p); }
             let pinned = n.pinned;
             ctx.show_viewport_immediate(ViewportId::from_hash_of(&n.id), b, |ui, _| {
@@ -166,7 +168,7 @@ impl eframe::App for App {
         if !cfg!(windows) && self.tray.is_none() && !self.notes.iter().any(|n| n.open) { self.show_manager = true; }
         if self.show_manager {
             let mut close = false;
-            let b = ViewportBuilder::default().with_title("Stick-It").with_inner_size([260.0, 380.0]).with_min_inner_size([220.0, 200.0]).with_app_id("stick-it");
+            let b = ViewportBuilder::default().with_title("Stick-It").with_inner_size([260.0, 380.0]).with_min_inner_size([220.0, 200.0]).with_app_id("stick-it").with_icon(self.icon.clone());
             ctx.show_viewport_immediate(manager, b, |ui, _| {
                 close = ui.ctx().input(|i| i.viewport().close_requested());
                 self.manager_ui(ui);
