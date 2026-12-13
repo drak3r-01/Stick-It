@@ -1,0 +1,133 @@
+//! Persistance : une note = un fichier `.md` (front matter simple + texte markdown).
+use std::{fs, path::{Path, PathBuf}, time::{Instant, SystemTime, UNIX_EPOCH}};
+
+pub struct Note {
+    pub id: String,
+    pub text: String,
+    pub color: [u8; 3],
+    pub pos: Option<[f32; 2]>,
+    pub size: [f32; 2],
+    pub font: f32,
+    pub pinned: bool,
+    pub open: bool,
+    /// Instant de la dernière modification non sauvegardée.
+    pub dirty: Option<Instant>,
+}
+
+pub const PALETTE: [[u8; 3]; 8] = [
+    [0xFF, 0xF1, 0xA6], [0xFF, 0xC9, 0xDB], [0xBF, 0xE0, 0xFF], [0xC6, 0xEF, 0xC0],
+    [0xDD, 0xCB, 0xFF], [0xFF, 0xD7, 0xA8], [0xE8, 0xE8, 0xE8], [0x33, 0x36, 0x3F],
+];
+
+impl Note {
+    pub fn new(text: &str, color: [u8; 3], pos: Option<[f32; 2]>) -> Self {
+        let ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        Note { id: format!("note-{ms}"), text: text.into(), color, pos, size: [300.0, 320.0],
+               font: 16.0, pinned: false, open: true, dirty: Some(Instant::now()) }
+    }
+
+    pub fn title(&self) -> String {
+        let l = self.text.lines().map(|l| l.trim_start_matches(['#', '>', '-', '*', ' ']).trim()).find(|l| !l.is_empty());
+        l.map_or("(note vide)".into(), |l| l.chars().take(40).collect())
+    }
+
+    fn serialize(&self) -> String {
+        let [r, g, b] = self.color;
+        let pos = self.pos.map_or(String::new(), |p| format!("pos: {:.0},{:.0}\n", p[0], p[1]));
+        format!("---\ncolor: #{r:02X}{g:02X}{b:02X}\n{pos}size: {:.0},{:.0}\nfont: {}\npinned: {}\nopen: {}\n---\n{}",
+            self.size[0], self.size[1], self.font, self.pinned, self.open, self.text)
+    }
+
+    fn parse(id: String, raw: &str) -> Self {
+        let mut n = Note::new("", PALETTE[0], None);
+        n.id = id;
+        n.dirty = None;
+        let (head, body) = match raw.strip_prefix("---\n").and_then(|r| r.split_once("\n---\n")) {
+            Some((h, b)) => (h, b),
+            None => ("", raw), // fichier .md ordinaire : tout est du texte
+        };
+        n.text = body.to_string();
+        for line in head.lines() {
+            let Some((k, v)) = line.split_once(':') else { continue };
+            let v = v.trim();
+            let pair = |s: &str| s.split_once(',').and_then(|(a, b)| Some([a.trim().parse().ok()?, b.trim().parse().ok()?]));
+            match k.trim() {
+                "color" => if let Some(c) = parse_hex(v) { n.color = c },
+                "pos" => n.pos = pair(v),
+                "size" => if let Some(s) = pair(v) { n.size = s },
+                "font" => if let Ok(f) = v.parse::<f32>() { n.font = f.clamp(9.0, 48.0) },
+                "pinned" => n.pinned = v == "true",
+                "open" => n.open = v != "false",
+                _ => {}
+            }
+        }
+        n
+    }
+
+    pub fn save(&mut self, dir: &Path) -> std::io::Result<()> {
+        fs::create_dir_all(dir)?;
+        fs::write(dir.join(format!("{}.md", self.id)), self.serialize())?;
+        self.dirty = None;
+        Ok(())
+    }
+
+    /// Déplace la note dans `.corbeille` plutôt que de la détruire.
+    pub fn trash(&self, dir: &Path) {
+        let t = dir.join(".corbeille");
+        if fs::create_dir_all(&t).is_ok() {
+            let _ = fs::rename(dir.join(format!("{}.md", self.id)), t.join(format!("{}.md", self.id)));
+        }
+    }
+}
+
+fn parse_hex(s: &str) -> Option<[u8; 3]> {
+    let s = s.strip_prefix('#')?;
+    let v = u32::from_str_radix(s, 16).ok().filter(|_| s.len() == 6)?;
+    Some([(v >> 16) as u8, (v >> 8) as u8, v as u8])
+}
+
+pub fn load_dir(dir: &Path) -> Vec<Note> {
+    let mut notes: Vec<Note> = fs::read_dir(dir).into_iter().flatten().flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "md"))
+        .filter_map(|e| {
+            let id = e.path().file_stem()?.to_string_lossy().into_owned();
+            Some(Note::parse(id, &fs::read_to_string(e.path()).ok()?))
+        }).collect();
+    notes.sort_by(|a, b| a.id.cmp(&b.id));
+    notes
+}
+
+// --- Réglages : un simple fichier texte contenant le dossier des notes ---
+fn config_file() -> PathBuf {
+    dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("stick-it").join("dossier.txt")
+}
+
+pub fn default_dir() -> PathBuf {
+    dirs::document_dir().or_else(|| dirs::home_dir().map(|h| h.join("Documents"))).unwrap_or_else(|| PathBuf::from(".")).join("Stick-It")
+}
+
+pub fn notes_dir() -> PathBuf {
+    fs::read_to_string(config_file()).ok().map(|s| PathBuf::from(s.trim())).filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(default_dir)
+}
+
+pub fn set_notes_dir(p: &Path) -> std::io::Result<()> {
+    let f = config_file();
+    fs::create_dir_all(f.parent().unwrap())?;
+    fs::write(f, p.to_string_lossy().as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn roundtrip() {
+        let mut n = Note::new("# Salut\n**gras**\n---\nfin", [1, 2, 3], Some([10.0, 20.0]));
+        n.pinned = true;
+        let m = Note::parse("x".into(), &n.serialize());
+        assert_eq!((m.text.as_str(), m.color, m.pos, m.pinned), (n.text.as_str(), [1, 2, 3], Some([10.0, 20.0]), true));
+    }
+    #[test]
+    fn plain_md() {
+        assert_eq!(Note::parse("x".into(), "juste du texte").text, "juste du texte");
+    }
+}
