@@ -1,7 +1,9 @@
-// Icône de l'exécutable Windows (compilé nativement sous Windows, comme dans le workflow de release).
+// Icône + manifeste (DPI, contrôles modernes) dans l'exécutable Windows.
 fn main() {
-    #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|t| t == "windows") {
-        winresource::WindowsResource::new().set_icon("assets/logo/app.ico").compile().expect("icône exe");
+        let mut r = winresource::WindowsResource::new();
+        r.set_icon("assets/logo/app.ico");
+        r.set_manifest(include_str!("assets/app.manifest"));
+        r.compile().expect("ressources Windows");
     }
 }

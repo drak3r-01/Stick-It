@@ -2,18 +2,20 @@
 
 <img src="assets/logo/png/icon-128.png" width="96" alt="logo">
 
-Post-it de bureau ultra légers, écrits en Rust (egui/glow, ~6 Mo, aucune dépendance runtime lourde).
+Post-it de bureau **natifs Windows** (Win32 + RichEdit, Rust). Un seul `.exe` d'environ 400 Ko, aucun GPU, aucune boucle de rendu : le processus dort tant qu'on ne fait rien.
 
-- **Une fenêtre par note**, sans bordure, déplaçable (barre du haut) et redimensionnable (coin bas-droit), absente de la barre des tâches et posée sur le bureau (option « Toujours au premier plan » dans le menu ≡).
-- **Arrière-plan** : icône dans la zone de notification (Windows) — clic gauche : fenêtre principale, clic droit : menu. On peut fermer la fenêtre principale sans fermer les notes ; « Quitter » est dans le menu de l'icône.
-- **Markdown en direct** : `# titre`, `**gras**`, `*italique*`, `++souligné++`, `~~barré~~`, `==surligné==`, `` `code` ``, listes, `- [ ]` cases, `>` citations. Les marqueurs sont masqués et réapparaissent sur la ligne en cours d'édition ; cases à cocher cliquables, Entrée prolonge les listes.
-- **Raccourcis** : Ctrl+B / I / U / H (gras, italique, souligné, surligné) + barre d'outils.
-- **Personnalisation** par note (menu ≡) : couleur (palette ou sélecteur libre), taille du texte, toujours au premier plan.
-- **Stockage** : un fichier `.md` par note (front matter simple pour couleur/position/taille) dans `Documents/Stick-It` par défaut. Le dossier se change dans la fenêtre principale ; les notes y sont déplacées. Un `.md` déposé dans le dossier apparaît comme note. Supprimer une note la déplace dans `.corbeille/`.
+- **Une fenêtre par note**, sans bordure, déplaçable (barre du haut) et redimensionnable (bords et coin), absente de la barre des tâches et de Alt+Tab, posée **sur le bureau** (sous les autres fenêtres ; « Toujours au premier plan » dans le menu ≡ pour l'inverse).
+- **Arrière-plan** : icône dans la zone de notification — clic gauche : fenêtre de gestion, clic droit : afficher / nouvelle note / quitter. Fermer la fenêtre de gestion ne ferme pas les notes. Une seule instance.
+- **Markdown en direct** façon Obsidian : marqueurs masqués, visibles seulement sur la ligne en édition. `# titre`, `**gras**`, `*italique*`, `++souligné++`, `~~barré~~`, `==surligné==`, `` `code` ``, blocs ```` ``` ````, listes (imbriquées, numérotées), `- [ ]` cases cliquables, `>` citations, `---`, liens `[texte](url)`. Entrée prolonge les listes.
+- **Raccourcis** : Ctrl+B / I / U / H + barre d'outils défilante (molette, sans barre visible).
+- **Réglages par note** (menu ≡, reste ouvert tant qu'on y travaille) : couleur (palette ou sélecteur libre), taille du texte, premier plan.
+- **Stockage** : un fichier `.md` par note (petit front matter pour couleur/position/taille) dans `Documents\Stick-It` par défaut ; dossier modifiable dans « Gérer les notes » (les notes sont déplacées). Un `.md` déposé dans le dossier devient une note. Supprimer une note la déplace dans `.corbeille\`.
 
+## Construire
 ```
-cargo run --release
+cargo build --release      # Windows ; target\release\stick-it.exe
+cargo test                 # moteur markdown et stockage (tout OS)
 ```
-Logo : `assets/logo` (kit complet) — icône des fenêtres, de la zone de notification et de l'exécutable Windows (`app.ico`).
+Un tag `v*` lance le workflow GitHub Actions qui publie le zip Windows.
 
-Linux : nécessite X11 ou Wayland (libxkbcommon). Windows/macOS : `cargo build --release`.
+Logo : `assets/logo` (icône de l'exécutable, des fenêtres et de la zone de notification).
