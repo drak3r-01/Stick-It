@@ -35,7 +35,7 @@ foreach ($a in $apps) {
   $p = Start-Process $a.exe -PassThru
   while ($p.MainWindowHandle -eq 0 -and $sw.Elapsed.TotalSeconds -lt 15 -and -not $p.HasExited) { Start-Sleep -Milliseconds 50; $p.Refresh() }
   $results[$n] = @{ startup_to_window_ms = [int]$sw.ElapsedMilliseconds; exe_bytes = (Get-Item $a.exe).Length }
-  Start-Sleep 4; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
+  Start-Sleep 5
   Shot "$Out\$n-1-repos.png"
   $p.Refresh()
   $r = $results[$n]
