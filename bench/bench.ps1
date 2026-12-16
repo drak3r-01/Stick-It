@@ -8,6 +8,15 @@ using System; using System.Runtime.InteropServices;
 public class M { [DllImport("user32.dll")] public static extern void mouse_event(int f,int x,int y,int d,int e);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; }
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(P p);
+  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, int f);
+  public static string Probe(int x, int y) {
+    var h = GetAncestor(WindowFromPoint(new P { X = x, Y = y }), 2); int pid;
+    GetWindowThreadProcessId(h, out pid);
+    var c = new System.Text.StringBuilder(64); GetClassName(h, c, 64);
+    return c + " pid " + pid;
+  }
   [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
@@ -37,14 +46,15 @@ function Shot($name) {
   $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($scr.Location, [System.Drawing.Point]::Empty, $scr.Size)
   $bmp.Save("$Out\$name.png", [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
 }
-function Move($x, $y) { [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point($x, $y); Start-Sleep -Milliseconds 300 }
+function MoveTo($x, $y) { [M]::mouse_event(0x8001, [int]($x * 65535 / ($scr.Width - 1)), [int]($y * 65535 / ($scr.Height - 1)), 0, 0) }
+function Move($x, $y) { MoveTo $x $y; Start-Sleep -Milliseconds 300 }
 function Down() { [M]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 60 }
 function Up() { [M]::mouse_event(4,0,0,0,0); Start-Sleep -Milliseconds 300 }
 function Click($x, $y) { Move $x $y; Down; Up }
-function Drag($x1, $y1, $x2, $y2) { Move $x1 $y1; Down; for ($k = 1; $k -le 10; $k++) { [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(($x1 + ($x2 - $x1) * $k / 10), ($y1 + ($y2 - $y1) * $k / 10)); Start-Sleep -Milliseconds 40 }; Up }
+function Drag($x1, $y1, $x2, $y2) { Move $x1 $y1; Down; for ($k = 1; $k -le 10; $k++) { MoveTo ($x1 + ($x2 - $x1) * $k / 10) ($y1 + ($y2 - $y1) * $k / 10); Start-Sleep -Milliseconds 40 }; Up }
 # L'image du runner ouvre parfois des boîtes de dialogue système (fichier d'échange) qui volent les clics.
 function Clean() { $t = [M]::CloseDialogs(); if ($t) { Write-Host "Fermeture : $t"; Start-Sleep 1 } }
-function Fg($step) { $id = 0; [void][M]::GetWindowThreadProcessId([M]::GetForegroundWindow(), [ref]$id); Write-Host "$step : premier plan = $((Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName) ($id)" }
+function Fg($step) { Write-Host "$step : sous le curseur = $([M]::Probe([System.Windows.Forms.Cursor]::Position.X, [System.Windows.Forms.Cursor]::Position.Y)), stick-it pid $($p.Id)"; $id = 0; [void][M]::GetWindowThreadProcessId([M]::GetForegroundWindow(), [ref]$id); Write-Host "$step : premier plan = $((Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName) ($id)" }
 function Keys($k) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 300 }
 
 $r = [ordered]@{ screen = "$($scr.Width)x$($scr.Height)"; os = [System.Environment]::OSVersion.VersionString; cpus = [Environment]::ProcessorCount; exe_bytes = (Get-Item $Exe).Length }
@@ -71,7 +81,7 @@ $r.modules_total = $mods.Count
 $r.gpu_modules = @($mods | Where-Object { $_ -match "d3d|dxgi|opengl|vulkan|dcomp|d2d|nvapi|amdxc|igd|wgl|webview" })
 
 # Survol du bandeau : boutons et infobulle.
-Clean; Move 294 57; Start-Sleep -Milliseconds 900; Shot "2-survol"
+Clean; Move 294 57; Fg "survol"; Start-Sleep -Milliseconds 900; Shot "2-survol"
 # Édition : clic dans le texte, fin de ligne, saisie avec markdown.
 Clean; Click 200 237; Fg "clic"; Keys "{END} bio et **frais**"; Shot "3-edition"
 # Sélection à la souris : barre de format contextuelle.
