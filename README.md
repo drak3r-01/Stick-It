@@ -2,20 +2,46 @@
 
 <img src="assets/logo/png/icon-128.png" width="96" alt="logo">
 
-Post-it de bureau **natifs Windows** (Win32 + RichEdit, Rust). Un seul `.exe` d'environ 400 Ko, aucun GPU, aucune boucle de rendu : le processus dort tant qu'on ne fait rien.
+Post-it de bureau pour Windows, avec markdown en direct. Interface **Slint** en rendu logiciel (aucun GPU), éditeur de texte écrit sur mesure, un seul `.exe`. Le processus dort tant qu'on ne fait rien : le curseur arrête de clignoter après quelques secondes, plus aucun réveil.
 
-- **Une fenêtre par note**, sans bordure, déplaçable (barre du haut) et redimensionnable (bords et coin), absente de la barre des tâches et de Alt+Tab, posée **sur le bureau** (sous les autres fenêtres ; « Toujours au premier plan » dans le menu ≡ pour l'inverse).
-- **Arrière-plan** : icône dans la zone de notification — clic gauche : fenêtre de gestion, clic droit : afficher / nouvelle note / quitter. Fermer la fenêtre de gestion ne ferme pas les notes. Une seule instance.
-- **Markdown en direct** façon Obsidian : marqueurs masqués, visibles seulement sur la ligne en édition. `# titre`, `**gras**`, `*italique*`, `++souligné++`, `~~barré~~`, `==surligné==`, `` `code` ``, blocs ```` ``` ````, listes (imbriquées, numérotées), `- [ ]` cases cliquables, `>` citations, `---`, liens `[texte](url)`. Entrée prolonge les listes.
-- **Raccourcis** : Ctrl+B / I / U / H + barre d'outils défilante (molette, sans barre visible).
-- **Réglages par note** (menu ≡, reste ouvert tant qu'on y travaille) : couleur (palette ou sélecteur libre), taille du texte, premier plan.
-- **Stockage** : un fichier `.md` par note (petit front matter pour couleur/position/taille) dans `Documents\Stick-It` par défaut ; dossier modifiable dans « Gérer les notes » (les notes sont déplacées). Un `.md` déposé dans le dossier devient une note. Supprimer une note la déplace dans `.corbeille\`.
+## Notes
+- **Une fenêtre par note** : coins arrondis, ombre et liseré de Windows 11, absente de la barre des tâches et d'Alt+Tab, posée **sur le bureau** (sous les autres fenêtres). « Garder au premier plan » dans le menu ⋯ (un point de couleur le signale dans le bandeau).
+- **Bandeau discret** : les boutons (liste de tâches, format, nouvelle note, ⋯, fermer) n'apparaissent qu'au survol ou quand la note est active, avec infobulles et raccourcis.
+- **Markdown en direct** façon Obsidian : les marqueurs sont masqués, visibles seulement sur les lignes en cours d'édition. `# titres`, `**gras**`, `*italique*`, `++souligné++`, `~~barré~~`, `==surligné==`, `` `code` ``, blocs ```` ``` ````, listes à puces, numérotées et imbriquées, `- [ ]` cases à cocher (clic pour cocher), `>` citations, `---`, liens `[texte](url)` et adresses nues (clic pour ouvrir).
+- **Barre de format contextuelle** au-dessus de la sélection, menus natifs (clic droit, « Aa », ⋯).
+- **Couleurs** : jaune, rose, bleu, vert, lavande, pêche, gris, graphite. Le curseur, la sélection et les cases prennent la teinte de la note.
+
+## Éditeur
+Écrit pour Stick-It (`src/editor.rs`, `src/text.rs`, `src/note.rs`) :
+- sélection à la souris (clic, double-clic mot, triple-clic ligne, Maj+clic, glisser avec défilement automatique) et au clavier ;
+- déplacements par ligne affichée (retour à la ligne automatique), Début intelligent (après la puce, puis début de ligne) ;
+- annuler / rétablir regroupés par mot, presse-papiers, collage d'une adresse sur une sélection = lien ;
+- Entrée prolonge les listes (ou en sort sur un élément vide), Tab / Maj+Tab indentent, « [] » + espace crée une case ;
+- méthode de saisie (IME) et touches mortes, lecteurs d'écran (rôle et contenu accessibles).
+
+Mise en page ligne par ligne avec cache, rendu des seules lignes visibles, glyphes rastérisés une fois : moins d'une milliseconde par frappe sur une note de 300 lignes.
+
+| Raccourci | Action |
+|---|---|
+| Ctrl+B / I / U | gras, italique, souligné |
+| Ctrl+Maj+X / Ctrl+Maj+H / Ctrl+E | barré, surligné, code |
+| Ctrl+K | lien |
+| Ctrl+1 / 2 / 3 / 0 | titre, sous-titre, intertitre, texte |
+| Ctrl+Maj+L / 8 / 7 / . | tâches, puces, numéros, citation |
+| Ctrl+Entrée | cocher / décocher |
+| Ctrl+= / Ctrl+- | taille du texte |
+| Ctrl+N / Ctrl+W | nouvelle note, fermer la note |
+
+## Application
+- **Icône de notification** : clic : toutes les notes ; menu : nouvelle note, afficher toutes les notes, quitter. Une seule instance : relancer l'exécutable affiche la fenêtre des notes.
+- **Fenêtre « Notes »** : recherche, afficher / masquer, corbeille avec « Annuler », dossier des notes modifiable (les notes sont déplacées). Suit le thème clair ou sombre de Windows.
+- **Stockage** : un fichier `.md` par note (petit en-tête pour couleur, position, taille) dans `Documents\Stick-It` ; écriture atomique. Un `.md` déposé dans le dossier devient une note. La corbeille est le sous-dossier `.corbeille\`.
 
 ## Construire
 ```
-cargo build --release      # Windows ; target\release\stick-it.exe
-cargo test                 # moteur markdown et stockage (tout OS)
+cargo build --release      # target\release\stick-it.exe
+cargo test                 # moteur markdown, éditeur, stockage (tout OS)
 ```
-Un tag `v*` lance le workflow GitHub Actions qui publie le zip Windows.
+Le workflow `bench` (GitHub Actions, Windows) construit, teste, mesure RAM et CPU et capture l'écran à chaque étape. Un tag `v*` publie le zip Windows.
 
-Logo : `assets/logo` (icône de l'exécutable, des fenêtres et de la zone de notification).
+Logo : `assets/logo`. Polices intégrées : Inter et JetBrains Mono (licence OFL).

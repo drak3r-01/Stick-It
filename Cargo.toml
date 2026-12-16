@@ -1,35 +1,30 @@
 [package]
 name = "stick-it"
-version = "0.2.0"
-edition = "2021"
-description = "Post-it Windows natifs avec markdown en direct"
+version = "1.0.0"
+edition = "2024"
+description = "Post-it de bureau avec markdown en direct (Slint, rendu logiciel)"
 license = "MIT"
 
 [dependencies]
+ab_glyph = "0.2.33"
+arboard = { version = "3.6", default-features = false }
 dirs = "6"
+slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030", "accessibility"] }
 
-[target.'cfg(windows)'.dependencies.windows]
-version = "0.101"
-features = [
+[target.'cfg(windows)'.dependencies]
+slint = { version = "1.19.1", default-features = false, features = ["system-tray"] }
+windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Security",
-    "Win32_Graphics_Gdi",
     "Win32_System_Com",
-    "Win32_System_DataExchange",
-    "Win32_System_LibraryLoader",
-    "Win32_System_Memory",
-    "Win32_System_Ole",
     "Win32_System_Threading",
-    "Win32_UI_Controls",
-    "Win32_UI_Controls_Dialogs",
-    "Win32_UI_Controls_RichEdit",
-    "Win32_UI_HiDpi",
-    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
-]
+] }
 
 [build-dependencies]
+slint-build = "1.19.1"
 winresource = "0.1"
 
 [profile.release]

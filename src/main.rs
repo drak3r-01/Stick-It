@@ -1,11 +1,428 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+//! Stick-It : post-it de bureau avec markdown en direct. Interface Slint en rendu logiciel (sans GPU),
+//! éditeur de texte maison (`editor`, `text`, `note`).
+mod editor;
 mod md;
+mod note;
 mod store;
+mod text;
 #[cfg(windows)]
 mod win;
 
-#[cfg(windows)]
-fn main() { win::run() }
+use note::{Act, NoteView, with};
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
+use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
 
-#[cfg(not(windows))]
-fn main() { eprintln!("Stick-It est une application Windows."); }
+slint::include_modules!();
+
+const WELCOME: &str = "# Bienvenue dans Stick-It\n\nÉcrivez directement : le **markdown** se met en forme tout seul.\n\n- [ ] Cochez une case d'un clic\n- [ ] Sélectionnez du texte pour le mettre en forme\n- [ ] Clic droit pour plus d'options\n\n> Les notes sont enregistrées automatiquement.";
+
+pub struct App {
+    pub dir: RefCell<PathBuf>,
+    pub notes: RefCell<Vec<Rc<RefCell<NoteView>>>>,
+    pub fonts: Rc<RefCell<text::Fonts>>,
+    manager: Manager,
+    manager_model: Rc<VecModel<NoteItem>>,
+    trashed: RefCell<Option<store::Note>>,
+    toast_timer: Timer,
+    cascade: Cell<u32>,
+    #[cfg(windows)]
+    _tray: Tray,
+}
+
+thread_local! {
+    static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
+    /// La prochaine fenêtre créée est-elle une note (pour régler ses attributs winit) ?
+    static NOTE_WINDOW: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn app() -> Rc<App> { APP.with(|a| a.borrow().clone().expect("application initialisée")) }
+
+fn open_url(u: &str) {
+    #[cfg(windows)]
+    win::open(u);
+    #[cfg(not(windows))]
+    { let _ = std::process::Command::new("xdg-open").arg(u).spawn(); }
+}
+
+impl App {
+    fn find(&self, id: &str) -> Option<Rc<RefCell<NoteView>>> { self.notes.borrow().iter().find(|n| n.borrow().note.id == id).cloned() }
+
+    /// Crée la fenêtre d'une note et la relie à sa vue.
+    fn open_window(&self, nv: &Rc<RefCell<NoteView>>, focus: bool) {
+        if nv.borrow().ui.is_some() {
+            if let Some(ui) = nv.borrow().ui() {
+                ui.window().with_winit_window(|w| { w.set_minimized(false); w.focus_window(); });
+                if focus { ui.invoke_focus_text(); }
+            }
+            return;
+        }
+        let Ok(ui) = NoteWindow::new() else { return };
+        let w = Rc::downgrade(nv);
+        {
+            let mut v = nv.borrow_mut();
+            v.note.open = true;
+            v.ui = Some(ui.clone_strong());
+            v.apply_colors();
+            ui.set_text_value(v.note.text.as_str().into());
+            ui.set_hots(v.hots_model());
+            ui.set_native_menus(cfg!(windows));
+            ui.window().set_size(slint::LogicalSize::new(v.note.size[0], v.note.size[1]));
+            if let Some(p) = v.note.pos { ui.window().set_position(slint::LogicalPosition::new(p[0], p[1])); }
+        }
+
+        macro_rules! cb { ($w:ident, $on:ident, |$($a:ident),*| $body:expr) => {{ let $w = $w.clone(); ui.$on(move |$($a),*| { let $w = &$w; $body }); }}; }
+        cb!(w, on_text_pointer, |k, x, y, s, c, r| run(w, |v| v.pointer(k, x, y, s, c, r)));
+        cb!(w, on_key, |t, c, s, a| {
+            let (ok, act) = with(w, |v| v.key(&t, c, s, a)).unwrap_or((false, None));
+            if let Some(act) = act { act_on(w, act); }
+            ok
+        });
+        cb!(w, on_scrolled, |d| { with(w, |v| v.scrolled(d)); });
+        cb!(w, on_scroll_to, |f| { with(w, |v| v.scroll_to(f)); });
+        cb!(w, on_hot_clicked, |i| run(w, |v| v.hot_clicked(i as usize)));
+        cb!(w, on_command, |c| run(w, |v| v.command(&c)));
+        cb!(w, on_geometry_changed, | | { with(w, |v| v.geometry_changed()); });
+
+        // Alt+F4 : comme le bouton « Fermer » (différé, la fenêtre ne peut pas être détruite pendant son propre rappel).
+        {
+            let w = w.clone();
+            ui.window().on_close_requested(move || {
+                let w = w.clone();
+                Timer::single_shot(Duration::ZERO, move || act_on(&w, Act::Close));
+                slint::CloseRequestResponse::KeepWindowShown
+            });
+        }
+        // Événements winit : activation, déplacement, méthode de saisie (IME).
+        {
+            let w = w.clone();
+            let styled = std::cell::Cell::new(false);
+            ui.window().on_winit_window_event(move |win, ev| {
+                use winit::event::{Ime, WindowEvent as E};
+                if !styled.get() {
+                    if let Some((color, pinned)) = w.upgrade().and_then(|v| v.try_borrow().ok().map(|v| (v.note.color, v.note.pinned))) {
+                        styled.set(true);
+                        win.with_winit_window(|ww| setup_note_window(ww, color, pinned));
+                    }
+                }
+                match ev {
+                    E::Focused(f) => {
+                        let f = *f;
+                        if f { win.with_winit_window(|ww| ww.set_ime_allowed(true)); }
+                        let w = w.clone();
+                        // Différé : l'événement peut arriver pendant qu'un rappel de la vue est en cours.
+                        Timer::single_shot(Duration::ZERO, move || { with(&w, |v| v.set_focused(f)); });
+                    }
+                    E::Moved(p) => {
+                        let l = p.to_logical::<f32>(win.scale_factor() as f64);
+                        with(&w, |v| v.moved(l.x, l.y));
+                    }
+                    E::Ime(Ime::Preedit(s, _)) => {
+                        with(&w, |v| if let Some(ui) = &v.ui { ui.set_preedit(s.as_str().into()) });
+                        return EventResult::PreventDefault;
+                    }
+                    E::Ime(Ime::Commit(s)) => {
+                        with(&w, |v| { if let Some(ui) = &v.ui { ui.set_preedit("".into()); } v.ime_commit(s); });
+                        return EventResult::PreventDefault;
+                    }
+                    E::Ime(_) => return EventResult::PreventDefault,
+                    _ => {}
+                }
+                EventResult::Propagate
+            });
+        }
+
+        NOTE_WINDOW.with(|f| f.set(true));
+        let _ = ui.show();
+        NOTE_WINDOW.with(|f| f.set(false));
+        if let Ok(mut v) = nv.try_borrow_mut() {
+            v.focused = focus;
+            v.refresh(focus);
+        }
+        if focus { ui.invoke_focus_text(); }
+    }
+
+    pub fn new_note(&self, near: Option<&Rc<RefCell<NoteView>>>) {
+        let (pos, color) = match near {
+            Some(n) => { let n = n.borrow(); (n.note.pos.map(|p| [p[0] + 28.0, p[1] + 28.0]), n.note.color) }
+            None => {
+                let k = self.cascade.get();
+                self.cascade.set((k + 1) % 8);
+                (Some([140.0 + 28.0 * k as f32, 120.0 + 28.0 * k as f32]), store::PALETTE[0])
+            }
+        };
+        let mut n = store::Note::new("", color, pos);
+        let _ = n.save(&self.dir.borrow());
+        let nv = NoteView::new(n);
+        self.notes.borrow_mut().insert(0, nv.clone());
+        self.open_window(&nv, true);
+        self.refresh_manager();
+    }
+
+    pub fn close_note(&self, nv: &Rc<RefCell<NoteView>>) {
+        let ui = {
+            let mut v = nv.borrow_mut();
+            v.note.open = false;
+            v.save();
+            v.focused = false;
+            v.ui.take()
+        };
+        if let Some(ui) = ui { let _ = ui.hide(); }
+        self.refresh_manager();
+    }
+
+    fn trash(&self, nv: &Rc<RefCell<NoteView>>) {
+        self.close_note(nv);
+        let id = nv.borrow().note.id.clone();
+        let dir = self.dir.borrow().clone();
+        let res = nv.borrow().note.trash(&dir);
+        match res {
+            Ok(()) => {
+                self.notes.borrow_mut().retain(|n| !Rc::ptr_eq(n, nv));
+                let mut note = store::Note::new("", [0; 3], None);
+                std::mem::swap(&mut note, &mut nv.borrow_mut().note);
+                note.id = id;
+                note.open = true;
+                let title = note.title();
+                *self.trashed.borrow_mut() = Some(note);
+                self.toast(&format!("« {title} » placée dans la corbeille"), true);
+            }
+            Err(e) => self.toast(&format!("Impossible de supprimer : {e}"), false),
+        }
+        self.refresh_manager();
+    }
+
+    fn undo_trash(&self) {
+        let Some(note) = self.trashed.borrow_mut().take() else { return };
+        let dir = self.dir.borrow().clone();
+        if note.untrash(&dir).is_err() { let mut n = note; let _ = n.save(&dir); return self.restore(n); }
+        self.restore(note);
+    }
+
+    fn restore(&self, note: store::Note) {
+        let nv = NoteView::new(note);
+        self.notes.borrow_mut().insert(0, nv.clone());
+        self.open_window(&nv, true);
+        self.toast("", false);
+        self.refresh_manager();
+    }
+
+    fn toast(&self, msg: &str, undo: bool) {
+        self.manager.set_toast(msg.into());
+        self.manager.set_toast_undo(undo);
+        if !msg.is_empty() {
+            self.toast_timer.start(TimerMode::SingleShot, Duration::from_secs(6), || {
+                let a = app();
+                a.manager.set_toast("".into());
+                a.trashed.borrow_mut().take();
+            });
+        }
+    }
+
+    fn show_manager(&self) {
+        let _ = self.manager.show();
+        self.refresh_manager();
+        self.manager.window().with_winit_window(|w| { w.set_minimized(false); w.focus_window(); });
+    }
+
+    fn show_all(&self) {
+        let all: Vec<_> = self.notes.borrow().clone();
+        for nv in &all { self.open_window(nv, false); }
+        self.refresh_manager();
+    }
+
+    /// Met à jour la liste du gestionnaire (si elle est visible).
+    pub fn refresh_manager(&self) {
+        if !self.manager.window().is_visible() { return; }
+        let q = self.manager.get_query().to_lowercase();
+        let items: Vec<NoteItem> = self.notes.borrow().iter().filter_map(|n| {
+            let n = n.try_borrow().ok()?;
+            let text = if n.ui.is_some() { n.doc.text() } else { n.note.text.clone() };
+            let probe = store::Note { text, ..store::Note::new("", n.note.color, None) };
+            (q.is_empty() || probe.text.to_lowercase().contains(&q)).then(|| NoteItem {
+                id: n.note.id.as_str().into(),
+                title: probe.title().into(),
+                preview: probe.preview().into(),
+                color: note::color(n.note.color),
+                open: n.ui.is_some(),
+            })
+        }).collect();
+        self.manager.set_total(self.notes.borrow().len() as i32);
+        self.manager.set_folder(self.dir.borrow().display().to_string().into());
+        self.manager_model.set_vec(items);
+    }
+
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn change_dir(&self, new: PathBuf) {
+        if new == *self.dir.borrow() { return; }
+        for nv in self.notes.borrow().iter() {
+            let mut v = nv.borrow_mut();
+            v.note.text = v.doc.text();
+            if let Err(e) = v.note.save(&new) { drop(v); return self.toast(&format!("Dossier inutilisable : {e}"), false); }
+        }
+        let old = self.dir.replace(new.clone());
+        for nv in self.notes.borrow().iter() { let _ = std::fs::remove_file(old.join(format!("{}.md", nv.borrow().note.id))); }
+        match store::set_notes_dir(&new) {
+            Ok(()) => self.toast("Notes déplacées dans le nouveau dossier", false),
+            Err(e) => self.toast(&format!("Réglage non enregistré : {e}"), false),
+        }
+        self.refresh_manager();
+    }
+
+    fn save_all(&self) {
+        for nv in self.notes.borrow().iter() { if let Ok(mut v) = nv.try_borrow_mut() { v.save(); } }
+    }
+
+    fn quit(&self) {
+        self.save_all();
+        let _ = slint::quit_event_loop();
+    }
+}
+
+/// Appelle la vue puis exécute l'action demandée, une fois l'emprunt relâché.
+fn run(w: &std::rc::Weak<RefCell<NoteView>>, f: impl FnOnce(&mut NoteView) -> Option<Act>) {
+    if let Some(Some(act)) = with(w, f) { act_on(w, act); }
+}
+
+fn act_on(w: &std::rc::Weak<RefCell<NoteView>>, act: Act) {
+    let Some(nv) = w.upgrade() else { return };
+    let a = app();
+    let ui = nv.borrow().ui();
+    match act {
+        Act::Context(x, y) => if let Some(ui) = ui { ui.invoke_show_context_menu(x, y) },
+        Act::FormatMenu => if let Some(ui) = ui { ui.invoke_show_format_menu() },
+        Act::MoreMenu => if let Some(ui) = ui { ui.invoke_show_more_menu() },
+        Act::New => a.new_note(Some(&nv)),
+        Act::Close => a.close_note(&nv),
+        Act::Trash => a.trash(&nv),
+        Act::Manager => a.show_manager(),
+        Act::Open(u) => open_url(&u),
+        Act::Recolor => a.refresh_manager(),
+    }
+}
+
+fn main() {
+    #[cfg(windows)]
+    if !win::single_instance(|| { let _ = slint::invoke_from_event_loop(|| { let a = app(); a.show_all(); a.show_manager(); }); }) {
+        return;
+    }
+    let selected = slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .renderer_name("software".into())
+        .with_winit_window_attributes_hook(|attrs| {
+            if !NOTE_WINDOW.with(|f| f.get()) { return attrs; }
+            #[cfg(windows)]
+            {
+                use winit::platform::windows::WindowAttributesExtWindows;
+                attrs.with_skip_taskbar(true)
+            }
+            #[cfg(not(windows))]
+            attrs
+        })
+        .select();
+    if let Err(e) = selected { eprintln!("Stick-It : {e}"); return; }
+
+    let dir = store::notes_dir();
+    let mut loaded = store::load_dir(&dir);
+    if loaded.is_empty() {
+        let mut n = store::Note::new(WELCOME, store::PALETTE[0], Some([140.0, 120.0]));
+        n.size = [320.0, 340.0];
+        let _ = n.save(&dir);
+        loaded.push(n);
+    }
+    loaded.reverse(); // les plus récentes d'abord dans la liste
+    let manager = Manager::new().expect("fenêtre principale");
+    let manager_model = Rc::new(VecModel::default());
+    manager.set_notes(ModelRc::from(manager_model.clone()));
+    manager.set_can_pick_folder(cfg!(windows));
+    let application = Rc::new(App {
+        dir: RefCell::new(dir),
+        notes: RefCell::new(loaded.into_iter().map(NoteView::new).collect()),
+        fonts: Rc::new(RefCell::new(text::Fonts::load())),
+        manager,
+        manager_model,
+        trashed: RefCell::new(None),
+        toast_timer: Timer::default(),
+        cascade: Cell::new(0),
+        #[cfg(windows)]
+        _tray: {
+            let t = Tray::new().expect("icône de notification");
+            t.on_command(|c| tray_command(&c));
+            t
+        },
+    });
+    APP.with(|a| *a.borrow_mut() = Some(application.clone()));
+
+    let m = &application.manager;
+    m.on_new_note(|| app().new_note(None));
+    m.on_open_note(|id| { let a = app(); if let Some(nv) = a.find(&id) { a.open_window(&nv, true); a.refresh_manager(); } });
+    m.on_toggle_note(|id| {
+        let a = app();
+        let Some(nv) = a.find(&id) else { return };
+        let open = nv.borrow().ui.is_some();
+        if open { a.close_note(&nv) } else { a.open_window(&nv, false); a.refresh_manager(); }
+    });
+    m.on_trash_note(|id| { let a = app(); if let Some(nv) = a.find(&id) { a.trash(&nv); } });
+    m.on_undo_trash(|| app().undo_trash());
+    m.on_search(|_| app().refresh_manager());
+    m.on_show_all(|| app().show_all());
+    m.on_open_folder(|| open_url(&app().dir.borrow().display().to_string()));
+    m.on_pick_folder(|| {
+        #[cfg(windows)]
+        {
+            let a = app();
+            let cur = a.dir.borrow().clone();
+            if let Some(p) = win::pick_folder(&cur) { a.change_dir(p); }
+        }
+    });
+    m.window().on_close_requested(|| {
+        // Fermer le gestionnaire ne ferme pas les notes. Sans icône de notification (hors Windows), on quitte
+        // si plus aucune note n'est ouverte.
+        let a = app();
+        if !cfg!(windows) && a.notes.borrow().iter().all(|n| n.borrow().ui.is_none()) { a.quit(); }
+        slint::CloseRequestResponse::HideWindow
+    });
+
+    let open: Vec<_> = application.notes.borrow().iter().filter(|n| n.borrow().note.open).cloned().collect();
+    for nv in &open { application.open_window(nv, false); }
+    if open.is_empty() { application.show_manager(); }
+    #[cfg(not(windows))]
+    if std::env::var_os("STICKIT_MANAGER").is_some() { application.show_manager(); }
+
+    let _ = slint::run_event_loop_until_quit();
+    application.save_all();
+}
+
+#[cfg(windows)]
+fn tray_command(c: &str) {
+    let a = app();
+    match c {
+        "new" => a.new_note(None),
+        "show-all" => a.show_all(),
+        "manager" => a.show_manager(),
+        "quit" => a.quit(),
+        _ => {}
+    }
+}
+
+/// Réglages de la fenêtre native d'une note. Slint ne crée la fenêtre winit qu'une fois la boucle
+/// d'événements lancée : on les applique donc au premier événement winit reçu.
+fn setup_note_window(ww: &winit::window::Window, color: [u8; 3], pinned: bool) {
+    ww.set_ime_allowed(true);
+    #[cfg(windows)]
+    win::style_note(ww, note::border_of(color), pinned);
+    #[cfg(not(windows))]
+    let _ = (color, pinned);
+    // Note hors de tout écran (écran débranché) : on la ramène sur l'écran principal.
+    if let (Ok(p), Some(m)) = (ww.outer_position(), ww.primary_monitor()) {
+        let on_screen = ww.available_monitors().any(|m| {
+            let (mp, ms) = (m.position(), m.size());
+            p.x + 40 >= mp.x && p.y >= mp.y - 10 && p.x + 40 < mp.x + ms.width as i32 && p.y + 20 < mp.y + ms.height as i32
+        });
+        if !on_screen { ww.set_outer_position(winit::dpi::PhysicalPosition::new(m.position().x + 120, m.position().y + 120)); }
+    }
+}
