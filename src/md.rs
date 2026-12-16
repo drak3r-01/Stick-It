@@ -1,44 +1,63 @@
-//! Analyse markdown « en direct » façon Obsidian. Produit des plages de formatage (positions en unités UTF-16,
-//! comme RichEdit) : les marqueurs sont masqués sauf sur la ligne du curseur. Le texte n'est jamais modifié.
-//! Les puces, cases, barres de citation, filets et fonds de code sont décrits par des `Overlay` à dessiner.
+//! Markdown « en direct » façon Obsidian, analysé ligne par ligne (positions en octets).
+//! Le texte n'est jamais modifié : on produit des plages de style qui couvrent exactement la ligne,
+//! et les marqueurs sont masqués (largeur nulle) sauf sur les lignes révélées (celles du curseur).
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Kind { Bullet, Check(bool), Quote(usize), Rule, CodeLine }
+pub enum Deco { None, Bullet, Check(bool), Quote(usize), Rule, Code { first: bool, last: bool } }
 
-/// Décoration sur la plage `[start, end)` d'une ligne finissant en `line_end`.
-pub struct Overlay { pub kind: Kind, pub start: usize, pub end: usize, pub line_end: usize }
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct St {
+    pub bold: bool, pub italic: bool, pub strike: bool, pub under: bool, pub hl: bool, pub code: bool,
+    /// Couleur secondaire (marqueurs révélés, tâches faites, citations, numéros).
+    pub dim: bool,
+    /// Largeur nulle : marqueur masqué.
+    pub hide: bool,
+    pub link: bool,
+    /// Ligne d'un bloc de code.
+    pub blk: bool,
+}
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct St { pub bold: bool, pub italic: bool, pub strike: bool, pub under: bool, pub hl: bool, pub code: bool, pub dim: bool,
-                pub hide: bool, pub ghost: bool, pub link: bool, pub blk: bool, pub scale: f32 }
+pub const PLAIN: St = St { bold: false, italic: false, strike: false, under: false, hl: false, code: false, dim: false, hide: false, link: false, blk: false };
 
-pub const PLAIN: St = St { bold: false, italic: false, strike: false, under: false, hl: false, code: false, dim: false, hide: false, ghost: false, link: false, blk: false, scale: 1.0 };
-
+#[derive(Clone, Debug, PartialEq)]
 pub struct Span { pub start: usize, pub end: usize, pub st: St }
 
-/// Retrait de paragraphe (en niveaux de gouttière) pour les lignes décorées.
-pub struct Indent { pub start: usize, pub end: usize, pub level: usize }
+/// Lien : plage du texte affiché et adresse.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Link { pub start: usize, pub end: usize, pub url: String }
 
-pub struct Layout { pub spans: Vec<Span>, pub overlays: Vec<Overlay>, pub indents: Vec<Indent> }
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub spans: Vec<Span>,
+    pub deco: Deco,
+    /// Retrait en niveaux de gouttière (listes, citations).
+    pub level: usize,
+    /// Niveau de titre (0 : pas un titre).
+    pub heading: u8,
+    pub links: Vec<Link>,
+    /// Octet où commencent les lignes affichées suivantes (retrait suspendu des listes), 0 si aucun.
+    pub hang: usize,
+}
 
-struct B { spans: Vec<Span>, hide: bool, ov: Vec<Overlay>, n: usize, level: usize }
+/// Ligne d'un bloc ``` : `fence` pour les lignes de clôture, `first`/`last` pour l'arrondi du fond.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Code { pub fence: bool, pub first: bool, pub last: bool, pub block: usize }
 
-impl B {
-    fn put(&mut self, s: &str, st: St) {
-        if s.is_empty() { return; }
-        let len = s.encode_utf16().count();
-        self.spans.push(Span { start: self.n, end: self.n + len, st });
+struct B<'a> { s: &'a str, spans: Vec<Span>, links: Vec<Link>, n: usize, reveal: bool }
+
+impl B<'_> {
+    fn put(&mut self, len: usize, st: St) {
+        if len == 0 { return; }
+        match self.spans.last_mut() {
+            Some(l) if l.st == st => l.end += len,
+            _ => self.spans.push(Span { start: self.n, end: self.n + len, st }),
+        }
         self.n += len;
     }
-    /// Marqueur markdown : masqué hors édition, atténué sur la ligne du curseur.
-    fn mark(&mut self, s: &str, st: St) {
-        self.put(s, if self.hide { St { hide: true, ..st } } else { St { dim: true, ..st } });
-    }
-    /// Zone réservée (largeur conservée) sur laquelle on dessine une décoration.
-    fn ghost(&mut self, s: &str, kind: Kind) {
-        let start = self.n;
-        self.put(s, St { hide: true, ..PLAIN });
-        self.ov.push(Overlay { kind, start, end: self.n, line_end: 0 });
+    /// Marqueur markdown : masqué hors édition, atténué sur une ligne révélée.
+    fn mark(&mut self, len: usize, st: St) {
+        let st = if self.reveal { St { dim: true, hl: false, ..st } } else { St { hide: true, ..st } };
+        self.put(len, st);
     }
 }
 
@@ -53,6 +72,7 @@ fn opener(s: &str, i: usize) -> Option<(&'static str, usize, usize)> {
     if *d == "_" && s[..i].chars().next_back().is_some_and(char::is_alphanumeric) { return None; }
     let j = rest.find(d)?;
     if j == 0 || rest[..j].ends_with(char::is_whitespace) { return None; }
+    if *d == "_" && rest[j + 1..].chars().next().is_some_and(char::is_alphanumeric) { return None; }
     Some((d, start, start + j))
 }
 
@@ -64,19 +84,39 @@ fn link(s: &str, i: usize) -> Option<(usize, usize)> {
     (a > i + 1 && b > a + 2 && !s[i + 1..a].contains('[')).then_some((a, b))
 }
 
-fn inline(b: &mut B, s: &str, st: St) {
-    let (mut i, mut plain) = (0, 0);
-    while i < s.len() {
+/// Adresse nue `https://…` en `i` : fin de l'adresse.
+fn bare_url(s: &str, i: usize) -> Option<usize> {
+    let r = &s[i..];
+    if !(r.starts_with("https://") || r.starts_with("http://")) { return None; }
+    if s[..i].chars().next_back().is_some_and(|c| !c.is_whitespace() && c != '(') { return None; }
+    let mut end = r.find(char::is_whitespace).map_or(s.len(), |e| i + e);
+    while end > i && s[..end].ends_with(['.', ',', ';', ':', ')', '!', '?']) { end -= 1; }
+    (end > i + 8).then_some(end)
+}
+
+fn inline(b: &mut B, from: usize, to: usize, st: St) {
+    let src: &str = b.s;
+    let s = &src[..to];
+    let (mut i, mut plain) = (from, from);
+    while i < to {
         if let Some((a, e)) = link(s, i) {
-            b.put(&s[plain..i], st);
-            b.mark("[", st);
-            inline(b, &s[i + 1..a], St { link: true, ..st });
-            b.mark(&s[a..=e], st);
+            b.put(i - plain, st);
+            b.mark(1, st);
+            let t0 = b.n;
+            inline(b, i + 1, a, St { link: true, ..st });
+            b.links.push(Link { start: t0, end: b.n, url: s[a + 2..e].trim().to_string() });
+            b.mark(e + 1 - a, st);
             i = e + 1;
             plain = i;
+        } else if let Some(e) = (!st.code).then(|| bare_url(s, i)).flatten() {
+            b.put(i - plain, st);
+            b.links.push(Link { start: i, end: e, url: s[i..e].to_string() });
+            b.put(e - i, St { link: true, ..st });
+            i = e;
+            plain = i;
         } else if let Some((d, a, e)) = opener(s, i) {
-            b.put(&s[plain..i], st);
-            b.mark(d, st);
+            b.put(i - plain, st);
+            b.mark(d.len(), st);
             let inner = match d {
                 "**" => St { bold: true, ..st },
                 "*" | "_" => St { italic: true, ..st },
@@ -85,15 +125,15 @@ fn inline(b: &mut B, s: &str, st: St) {
                 "==" => St { hl: true, ..st },
                 _ => St { code: true, ..st },
             };
-            if d == "`" { b.put(&s[a..e], inner) } else { inline(b, &s[a..e], inner) }
-            b.mark(d, st);
+            if d == "`" { b.put(e - a, inner) } else { inline(b, a, e, inner) }
+            b.mark(d.len(), st);
             i = e + d.len();
             plain = i;
         } else {
             i += s[i..].chars().next().map_or(1, char::len_utf8);
         }
     }
-    b.put(&s[plain..], st);
+    b.put(to - plain, st);
 }
 
 /// Préfixe de citation : (nombre de `>`, longueur en octets).
@@ -107,245 +147,256 @@ fn quote_prefix(s: &str) -> (usize, usize) {
     (depth, len)
 }
 
-/// Marqueur de liste en début de `s` (déjà sans indentation) : longueur en octets, 0 si aucun.
+/// Marqueur de liste en début de `s` (sans indentation) : longueur en octets, 0 si aucun.
 fn list_marker(s: &str) -> usize {
     if ["- ", "* ", "+ "].iter().any(|m| s.starts_with(m)) { return 2; }
-    let d = s.chars().take_while(char::is_ascii_digit).count();
-    if d > 0 && s[d..].starts_with(". ") { d + 2 } else { 0 }
+    let d = s.bytes().take_while(u8::is_ascii_digit).count();
+    if d > 0 && d < 10 && (s[d..].starts_with(". ") || s[d..].starts_with(") ")) { d + 2 } else { 0 }
 }
 
 /// Niveau d'imbrication d'après l'indentation (2 espaces ou 1 tabulation par niveau).
 fn level_of(indent: &str) -> usize { indent.chars().map(|c| if c == '\t' { 2 } else { 1 }).sum::<usize>() / 2 }
 
-fn line(b: &mut B, l: &str) {
-    let trimmed = l.trim_start();
-    let indent = &l[..l.len() - trimmed.len()];
-    let lvl = level_of(indent);
-    let hashes = trimmed.chars().take_while(|c| *c == '#').count();
-    if (1..=6).contains(&hashes) && trimmed[hashes..].starts_with(' ') {
-        let scale = [1.0, 1.7, 1.45, 1.25, 1.12, 1.05, 1.0][hashes];
-        b.mark(indent, PLAIN);
-        b.mark(&trimmed[..hashes + 1], St { scale, ..PLAIN });
-        return inline(b, &trimmed[hashes + 1..], St { bold: true, scale, ..PLAIN });
-    }
-    let (depth, qlen) = quote_prefix(trimmed);
-    if depth > 0 {
-        b.mark(indent, PLAIN);
-        if b.hide { b.level = depth; b.ghost(&trimmed[..qlen], Kind::Quote(depth)) } else { b.mark(&trimmed[..qlen], PLAIN) }
-        return inline(b, &trimmed[qlen..], St { italic: true, ..PLAIN });
-    }
-    if trimmed.len() >= 3 && (trimmed.chars().all(|c| c == '-') || trimmed.chars().all(|c| c == '*')) {
-        if b.hide { return b.ghost(l, Kind::Rule) }
-        return b.put(l, St { dim: true, ..PLAIN });
-    }
-    let m = list_marker(trimmed);
-    if m > 0 {
-        b.mark(indent, PLAIN);
-        let (marker, rest) = trimmed.split_at(m);
-        let bullet = m == 2;
-        let task = ["[ ] ", "[x] ", "[X] "].into_iter().find(|t| bullet && rest.starts_with(t));
-        if let Some(tag) = task {
-            let done = tag != "[ ] ";
-            if b.hide {
-                let start = b.n;
-                b.level = lvl + 1;
-                b.put(marker, St { hide: true, ..PLAIN });
-                b.put(tag, St { hide: true, ..PLAIN });
-                b.ov.push(Overlay { kind: Kind::Check(done), start, end: b.n, line_end: 0 });
-            } else {
-                b.put(marker, St { bold: true, ..PLAIN });
-                b.put(tag, St { dim: true, ..PLAIN });
-            }
-            return inline(b, &rest[tag.len()..], St { strike: done, dim: done, ..PLAIN });
-        }
-        if bullet && b.hide { b.level = lvl + 1; b.ghost(marker, Kind::Bullet) }
-        else { if b.hide { b.level = lvl; } b.put(marker, St { bold: true, ..PLAIN }) }
-        return inline(b, rest, PLAIN);
-    }
-    inline(b, l, PLAIN);
+const TASKS: [&str; 3] = ["[ ] ", "[x] ", "[X] "];
+
+/// Structure de début de ligne, indépendante de l'affichage.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Prefix {
+    pub indent: usize,
+    /// Fin du préfixe remplacé par une décoration (puce, case, citation), en octets ; 0 si aucun.
+    pub end: usize,
+    pub kind: PrefixKind,
 }
 
-/// Pour chaque ligne : Some((numéro de bloc, est une clôture)) si elle appartient à un bloc ```.
-fn fences(lines: &[&str]) -> Vec<Option<(usize, bool)>> {
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum PrefixKind { None, Bullet, Ordered, Task(bool), Quote(usize), Heading(u8) }
+
+pub fn prefix(l: &str) -> Prefix {
+    let t = l.trim_start_matches([' ', '\t']);
+    let indent = l.len() - t.len();
+    let hashes = t.bytes().take_while(|c| *c == b'#').count();
+    if (1..=6).contains(&hashes) && t[hashes..].starts_with(' ') {
+        return Prefix { indent, end: indent + hashes + 1, kind: PrefixKind::Heading(hashes as u8) };
+    }
+    let (depth, q) = quote_prefix(t);
+    if depth > 0 { return Prefix { indent, end: indent + q, kind: PrefixKind::Quote(depth) }; }
+    let m = list_marker(t);
+    if m == 2 {
+        if let Some(tag) = TASKS.iter().find(|x| t[2..].starts_with(**x)) {
+            return Prefix { indent, end: indent + 2 + tag.len(), kind: PrefixKind::Task(*tag != "[ ] ") };
+        }
+        return Prefix { indent, end: indent + 2, kind: PrefixKind::Bullet };
+    }
+    if m > 0 { return Prefix { indent, end: indent + m, kind: PrefixKind::Ordered }; }
+    Prefix { indent, end: 0, kind: PrefixKind::None }
+}
+
+fn is_rule(t: &str) -> bool {
+    let t = t.trim_end();
+    t.len() >= 3 && (t.bytes().all(|c| c == b'-') || t.bytes().all(|c| c == b'*') || t.bytes().all(|c| c == b'_'))
+}
+
+/// Analyse une ligne. `reveal` : marqueurs en ligne visibles ; `reveal_prefix` : puce/case/citation en texte brut.
+pub fn parse(l: &str, code: Option<Code>, reveal: bool, reveal_prefix: bool) -> Line {
+    let mut b = B { s: l, spans: vec![], links: vec![], n: 0, reveal };
+    let mut out = Line { spans: vec![], deco: Deco::None, level: 0, heading: 0, links: vec![], hang: 0 };
+    if let Some(c) = code {
+        let st = St { code: true, blk: true, ..PLAIN };
+        if c.fence && !reveal { b.put(l.len(), St { hide: true, ..st }) } else { b.put(l.len(), St { dim: c.fence, ..st }) }
+        out.deco = Deco::Code { first: c.first, last: c.last };
+        out.spans = b.spans;
+        return out;
+    }
+    let p = prefix(l);
+    let lvl = level_of(&l[..p.indent]);
+    if p.kind == PrefixKind::None && is_rule(l.trim_start()) {
+        if reveal { b.put(l.len(), St { dim: true, ..PLAIN }) } else { b.put(l.len(), St { hide: true, ..PLAIN }); out.deco = Deco::Rule; }
+        out.spans = b.spans;
+        return out;
+    }
+    let deco = !reveal_prefix;
+    let body = match p.kind {
+        PrefixKind::Heading(h) => {
+            out.heading = h;
+            b.mark(p.end, PLAIN);
+            St { bold: true, ..PLAIN }
+        }
+        PrefixKind::Quote(d) => {
+            if deco { b.put(p.end, St { hide: true, ..PLAIN }); out.deco = Deco::Quote(d); out.level = d; }
+            else { b.put(p.end, St { dim: true, ..PLAIN }); }
+            St { dim: true, ..PLAIN }
+        }
+        PrefixKind::Task(done) => {
+            if deco { b.put(p.end, St { hide: true, ..PLAIN }); out.deco = Deco::Check(done); out.level = lvl + 1; }
+            else { b.put(p.indent, PLAIN); b.put(p.end - p.indent, St { dim: true, ..PLAIN }); out.level = lvl; }
+            St { dim: done, strike: done, ..PLAIN }
+        }
+        PrefixKind::Bullet => {
+            if deco { b.put(p.end, St { hide: true, ..PLAIN }); out.deco = Deco::Bullet; out.level = lvl + 1; }
+            else { b.put(p.indent, PLAIN); b.put(p.end - p.indent, St { dim: true, ..PLAIN }); out.level = lvl; }
+            PLAIN
+        }
+        PrefixKind::Ordered => {
+            if deco { b.put(p.indent, St { hide: true, ..PLAIN }); out.level = lvl; } else { b.put(p.indent, PLAIN); }
+            b.put(p.end - p.indent, St { dim: true, ..PLAIN });
+            PLAIN
+        }
+        PrefixKind::None => PLAIN,
+    };
+    if matches!(p.kind, PrefixKind::Ordered) || (!deco && matches!(p.kind, PrefixKind::Bullet | PrefixKind::Task(_) | PrefixKind::Quote(_))) { out.hang = p.end; }
+    inline(&mut b, p.end, l.len(), body);
+    out.spans = b.spans;
+    out.links = b.links;
+    out
+}
+
+/// Pour chaque ligne : `Some(Code)` si elle appartient à un bloc ```.
+pub fn fences<S: AsRef<str>>(lines: &[S]) -> Vec<Option<Code>> {
+    let mut out: Vec<Option<Code>> = Vec::with_capacity(lines.len());
     let (mut open, mut id) = (false, 0);
-    lines.iter().map(|l| {
-        let f = l.trim_start().starts_with("```");
-        if f && !open { open = true; id += 1; Some((id, true)) }
-        else if f { open = false; Some((id, true)) }
-        else if open { Some((id, false)) } else { None }
-    }).collect()
-}
-
-/// `cursor_line` : paragraphe en cours d'édition, dont les marqueurs restent visibles.
-pub fn layout(text: &str, cursor_line: Option<usize>) -> Layout {
-    let mut b = B { spans: vec![], hide: true, ov: vec![], n: 0, level: 0 };
-    let lines: Vec<&str> = text.split('\n').collect();
-    let fz = fences(&lines);
-    let cursor_block = cursor_line.and_then(|c| fz.get(c).copied().flatten()).map(|f| f.0);
-    let mut indents = vec![];
-    for (n, l) in lines.iter().enumerate() {
-        if n > 0 { b.hide = false; b.put("\n", PLAIN); }
-        let first_ov = b.ov.len();
-        let start = b.n;
-        b.level = 0;
-        match fz[n] {
-            Some((id, fence)) => {
-                let show = cursor_block == Some(id);
-                if fence { b.put(l, if show { St { code: true, dim: true, blk: true, ..PLAIN } } else { St { ghost: true, code: true, blk: true, ..PLAIN } }) }
-                else { b.put(l, St { code: true, blk: true, ..PLAIN }) }
-                b.ov.push(Overlay { kind: Kind::CodeLine, start, end: b.n, line_end: 0 });
-            }
-            None => {
-                b.hide = cursor_line != Some(n);
-                line(&mut b, l);
-                // Liste ordonnée / puce visible : retrait sans décoration.
-                if b.level == 0 && b.hide {
-                    let t = l.trim_start();
-                    if list_marker(t) > 0 { b.level = level_of(&l[..l.len() - t.len()]) + 1; }
-                }
-            }
-        }
-        let end = b.n;
-        for o in &mut b.ov[first_ov..] { o.line_end = end; }
-        if b.level > 0 && b.hide { indents.push(Indent { start, end, level: b.level }); }
+    for l in lines {
+        let f = l.as_ref().trim_start().starts_with("```");
+        let c = if f && !open { open = true; id += 1; Some(Code { fence: true, first: true, last: false, block: id }) }
+            else if f { open = false; Some(Code { fence: true, first: false, last: true, block: id }) }
+            else if open { Some(Code { fence: false, first: false, last: false, block: id }) } else { None };
+        out.push(c);
     }
-    Layout { spans: b.spans, overlays: b.ov, indents }
+    if open { if let Some(Some(c)) = out.last_mut() { c.last = true; } }
+    out
 }
 
-/// Remplacement `[start, end)` (unités UTF-16) par `insert`.
+/// Appui sur Entrée en `caret` (octets) dans la ligne `l`.
 #[derive(Debug, PartialEq)]
-pub struct Edit { pub start: usize, pub end: usize, pub insert: String }
-
-fn byte_of(s: &str, u16pos: usize) -> usize {
-    let mut n = 0;
-    for (i, c) in s.char_indices() {
-        if n >= u16pos { return i; }
-        n += c.len_utf16();
-    }
-    s.len()
+pub enum Enter {
+    /// Insérer un saut de ligne suivi de ce préfixe.
+    Continue(String),
+    /// Élément vide : remplacer la ligne par ce texte (désindenter ou sortir de la liste).
+    Replace(String),
 }
-fn u16_of(s: &str, byte: usize) -> usize { s[..byte].encode_utf16().count() }
 
-/// Appui sur Entrée : prolonge une liste, une case ou une citation (ou termine la liste si l'élément est vide).
-/// Renvoie l'édition à appliquer ; le curseur doit être placé à `start + insert.len()` (en UTF-16).
-pub fn continue_list(text: &str, caret: usize) -> Option<Edit> {
-    let bc = byte_of(text, caret);
-    let ls = text[..bc].rfind('\n').map_or(0, |i| i + 1);
-    let head = &text[ls..bc];
-    let trimmed = head.trim_start();
-    let indent = &head[..head.len() - trimmed.len()];
-    let (depth, qlen) = quote_prefix(trimmed);
-    let body = &trimmed[qlen..];
-    let m = list_marker(body);
-    let task = body[m..].starts_with("[ ] ") || body[m..].starts_with("[x] ") || body[m..].starts_with("[X] ");
-    let plen = qlen + m + if m == 2 && task { 4 } else { 0 };
-    if depth == 0 && m == 0 { return None; }
-    let (start, end) = (u16_of(text, ls), caret);
-    if trimmed.len() == plen && text[bc..].lines().next().is_none_or(str::is_empty) {
-        return Some(Edit { start, end, insert: String::new() });
+pub fn enter(l: &str, caret: usize) -> Option<Enter> {
+    let p = prefix(l);
+    let indent = &l[..p.indent];
+    let marker = &l[p.indent..p.end];
+    match p.kind {
+        PrefixKind::None | PrefixKind::Heading(_) => return None,
+        _ if caret < p.end => return None,
+        _ => {}
     }
-    let marker = &body[..m];
-    let next_marker = match marker.trim_end().trim_end_matches('.').parse::<usize>() {
-        Ok(n) if m > 2 => format!("{}. ", n + 1),
+    if l[p.end..].trim().is_empty() {
+        // Élément vide : on remonte d'un niveau, ou on sort de la liste.
+        return Some(Enter::Replace(if p.indent > 0 && !matches!(p.kind, PrefixKind::Quote(_)) {
+            format!("{}{}", outdent_str(indent), marker)
+        } else { String::new() }));
+    }
+    let next = match p.kind {
+        PrefixKind::Task(_) => format!("{}[ ] ", &marker[..2]),
+        PrefixKind::Ordered => {
+            let d = marker.bytes().take_while(u8::is_ascii_digit).count();
+            format!("{}{}", marker[..d].parse::<u64>().unwrap_or(0) + 1, &marker[d..])
+        }
         _ => marker.to_string(),
     };
-    let insert = format!("\n{indent}{}{}{}", &trimmed[..qlen], next_marker, if task { "[ ] " } else { "" });
-    Some(Edit { start: caret, end: caret, insert })
+    Some(Enter::Continue(format!("{indent}{next}")))
 }
 
-#[derive(Clone, Copy)]
-pub enum Fmt { Wrap(&'static str), Prefix(&'static str), Block }
+fn outdent_str(indent: &str) -> &str {
+    if let Some(r) = indent.strip_suffix('\t') { return r; }
+    let n = indent.bytes().rev().take(2).take_while(|c| *c == b' ').count();
+    &indent[..indent.len() - n]
+}
 
-/// Mise en forme de la sélection `[a, b)` (UTF-16) : renvoie les éditions (de la fin vers le début) et la nouvelle sélection.
-pub fn apply_fmt(text: &str, a: usize, b: usize, f: Fmt) -> (Vec<Edit>, (usize, usize)) {
-    let (ba, bb) = (byte_of(text, a), byte_of(text, b));
-    let ed = |start, end, s: &str| Edit { start, end, insert: s.to_string() };
-    match f {
-        Fmt::Wrap(m) => {
-            let n = m.encode_utf16().count();
-            if text[..ba].ends_with(m) && text[bb..].starts_with(m) {
-                (vec![ed(b, b + n, ""), ed(a - n, a, "")], (a - n, b - n))
-            } else {
-                (vec![ed(b, b, m), ed(a, a, m)], (a + n, b + n))
-            }
-        }
-        Fmt::Block => {
-            let sel = &text[ba..bb];
-            (vec![ed(a, b, &format!("```\n{sel}\n```"))], (a + 4, a + 4 + sel.encode_utf16().count()))
-        }
-        Fmt::Prefix(p) => {
-            let ls_byte = text[..ba].rfind('\n').map_or(0, |i| i + 1);
-            let ls = u16_of(text, ls_byte);
-            let n = p.encode_utf16().count();
-            if text[ls_byte..].starts_with(p) {
-                (vec![ed(ls, ls + n, "")], (a.saturating_sub(n), b.saturating_sub(n)))
-            } else {
-                (vec![ed(ls, ls, p)], (a + n, b + n))
-            }
-        }
+/// Nombre d'octets à retirer en tête de ligne pour désindenter (0 si aucun).
+pub fn outdent_len(l: &str) -> usize {
+    if l.starts_with('\t') { 1 } else { l.bytes().take(2).take_while(|c| *c == b' ').count() }
+}
+
+/// La ligne est un élément de liste ou de citation (Tab indente plutôt que d'insérer une tabulation).
+pub fn is_list(l: &str) -> bool { matches!(prefix(l).kind, PrefixKind::Bullet | PrefixKind::Ordered | PrefixKind::Task(_)) }
+
+/// Le marqueur `m` entoure-t-il déjà `[a, b)` ? Gère `*` vs `**` (gras-italique `***`).
+pub fn wrapped(l: &str, a: usize, b: usize, m: &str) -> bool {
+    if m == "*" || m == "**" {
+        let before = l[..a].bytes().rev().take_while(|c| *c == b'*').count();
+        let after = l[b..].bytes().take_while(|c| *c == b'*').count();
+        return if m == "*" { before % 2 == 1 && after % 2 == 1 } else { before >= 2 && after >= 2 };
     }
+    l[..a].ends_with(m) && l[b..].starts_with(m)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn apply(text: &str, edits: &[Edit]) -> String {
-        let mut u: Vec<u16> = text.encode_utf16().collect();
-        for e in edits { u.splice(e.start..e.end, e.insert.encode_utf16()); }
-        String::from_utf16(&u).unwrap()
+    fn covers(l: &str, line: &Line) {
+        let mut pos = 0;
+        for sp in &line.spans { assert_eq!(sp.start, pos, "{l:?}"); assert!(sp.end > sp.start); pos = sp.end; }
+        assert_eq!(pos, l.len(), "{l:?}");
     }
 
     #[test]
-    fn spans_cover_text_exactly() {
-        for s in ["", "# T\n**a *b* c** ==h== ++u++ ~~s~~ `c`", "- [x] fait\n1. un\n> cit\n>> deux", "snake_case_name *oops\n**", "é**à**ü😀\n```\n**x**\n```", "** **", "***", "[a](http://x) [b]( [c](d", "---\n***\n- [ ]", "```\nouvert", "  - a\n\t- b"] {
-            for cur in [None, Some(0), Some(1)] {
-                let l = layout(s, cur);
-                let mut pos = 0;
-                for sp in &l.spans { assert_eq!(sp.start, pos, "{s:?}"); pos = sp.end; }
-                assert_eq!(pos, s.encode_utf16().count(), "{s:?}");
+    fn spans_cover_line_exactly() {
+        for l in ["", "# T", "**a *b* c** ==h== ++u++ ~~s~~ `c`", "- [x] fait", "1. un", "> cit", ">> deux", "snake_case_name *oops",
+                  "é**à**ü😀", "** **", "***", "[a](http://x) [b]( [c](d", "---", "- [ ]", "  - a", "\t- b", "voir https://ex.fr/a, fin"] {
+            for (r, rp) in [(false, false), (true, false), (true, true)] {
+                covers(l, &parse(l, None, r, rp));
             }
+            covers(l, &parse(l, Some(Code { fence: true, first: true, last: false, block: 1 }), false, false));
         }
     }
 
     #[test]
-    fn overlays() {
-        let l = layout("- [ ] a\n- b\n> c\n---\n```\nx\n```", None);
-        let kinds: Vec<_> = l.overlays.iter().map(|o| o.kind).collect();
-        assert_eq!(kinds, [Kind::Check(false), Kind::Bullet, Kind::Quote(1), Kind::Rule, Kind::CodeLine, Kind::CodeLine, Kind::CodeLine]);
-        assert_eq!((l.overlays[0].start, l.overlays[0].end), (0, 6));
-        assert_eq!(l.indents.iter().map(|i| i.level).collect::<Vec<_>>(), [1, 1, 1]);
-        assert!(layout("- [ ] a", Some(0)).overlays.is_empty()); // ligne du curseur : tout reste visible
+    fn decorations() {
+        assert_eq!(parse("- [ ] a", None, false, false).deco, Deco::Check(false));
+        assert_eq!(parse("- [x] a", None, true, false).deco, Deco::Check(true)); // case gardée sur la ligne du curseur
+        assert_eq!(parse("- [ ] a", None, true, true).deco, Deco::None); // curseur dans le préfixe : texte brut
+        assert_eq!(parse("  - b", None, false, false).level, 2);
+        assert_eq!(parse("> c", None, false, false).deco, Deco::Quote(1));
+        assert_eq!(parse("---", None, false, false).deco, Deco::Rule);
+        assert_eq!(parse("## T", None, false, false).heading, 2);
     }
 
     #[test]
     fn markers_hidden_only_off_cursor() {
-        let hidden = |s: &str, cur| layout(s, cur).spans.iter().any(|sp| sp.st.hide);
-        assert!(hidden("a **b**", None));
-        assert!(!hidden("a **b**", Some(0)));
-        assert!(layout("a **b**", None).spans.iter().any(|sp| sp.st.bold));
+        let hidden = |s: &str, r| parse(s, None, r, false).spans.iter().any(|sp| sp.st.hide);
+        assert!(hidden("a **b**", false));
+        assert!(!hidden("a **b**", true));
+        assert!(parse("a **b**", None, false, false).spans.iter().any(|sp| sp.st.bold));
+        assert!(!parse("snake_case_x", None, false, false).spans.iter().any(|sp| sp.st.italic));
+    }
+
+    #[test]
+    fn links() {
+        let l = parse("[site](https://a.fr) et https://b.fr.", None, false, false);
+        assert_eq!(l.links.iter().map(|k| (k.start, k.end, k.url.as_str())).collect::<Vec<_>>(), [(1, 5, "https://a.fr"), (24, 36, "https://b.fr")]);
+    }
+
+    #[test]
+    fn fences_mark_blocks() {
+        let f = fences(&["a", "```", "x", "```", "```", "y"]);
+        assert_eq!(f[0], None);
+        assert!(f[1].unwrap().first && f[3].unwrap().last && !f[2].unwrap().fence);
+        assert!(f[5].unwrap().last); // bloc non fermé
     }
 
     #[test]
     fn enter_continues_lists() {
-        let go = |s: &str| continue_list(s, s.encode_utf16().count()).map(|e| apply(s, std::slice::from_ref(&e)));
-        assert_eq!(go("- a").as_deref(), Some("- a\n- "));
-        assert_eq!(go("  - [x] fait").as_deref(), Some("  - [x] fait\n  - [ ] "));
-        assert_eq!(go("9. un").as_deref(), Some("9. un\n10. "));
-        assert_eq!(go("> cit").as_deref(), Some("> cit\n> "));
-        assert_eq!(go("a\n- ").as_deref(), Some("a\n"));
+        let go = |s: &str| enter(s, s.len());
+        assert_eq!(go("- a"), Some(Enter::Continue("- ".into())));
+        assert_eq!(go("  - [x] fait"), Some(Enter::Continue("  - [ ] ".into())));
+        assert_eq!(go("9. un"), Some(Enter::Continue("10. ".into())));
+        assert_eq!(go("> cit"), Some(Enter::Continue("> ".into())));
+        assert_eq!(go("- "), Some(Enter::Replace(String::new())));
+        assert_eq!(go("    - "), Some(Enter::Replace("  - ".into())));
         assert_eq!(go("texte"), None);
+        assert_eq!(enter("- a", 1), None);
     }
 
     #[test]
-    fn formatting() {
-        let run = |s: &str, a, b, f| { let (e, sel) = apply_fmt(s, a, b, f); (apply(s, &e), sel) };
-        assert_eq!(run("a b c", 2, 3, Fmt::Wrap("**")), ("a **b** c".into(), (4, 5)));
-        assert_eq!(run("a **b** c", 4, 5, Fmt::Wrap("**")), ("a b c".into(), (2, 3)));
-        assert_eq!(run("a", 1, 1, Fmt::Wrap("==")), ("a====".into(), (3, 3)));
-        assert_eq!(run("x\ny", 2, 3, Fmt::Prefix("- ")), ("x\n- y".into(), (4, 5)));
-        assert_eq!(run("- y", 3, 3, Fmt::Prefix("- ")), ("y".into(), (1, 1)));
-        assert_eq!(run("é😀", 1, 3, Fmt::Wrap("*")), ("é*😀*".into(), (2, 4)));
-        assert_eq!(run("c", 0, 1, Fmt::Block), ("```\nc\n```".into(), (4, 5)));
+    fn wrap_detection() {
+        assert!(wrapped("a **b** c", 4, 5, "**"));
+        assert!(!wrapped("a **b** c", 4, 5, "*"));
+        assert!(wrapped("***b***", 3, 4, "*") && wrapped("***b***", 3, 4, "**"));
+        assert!(wrapped("x ==y==", 4, 5, "=="));
     }
 }

@@ -2,8 +2,8 @@ name: bench
 on:
   workflow_dispatch:
   push:
-    branches: ["claude/slint-poc"]
-    paths: ["bench/**", ".github/workflows/bench.yml", "poc-slint/**", "src/**"]
+    branches: ["claude/**"]
+    paths: ["bench/**", ".github/workflows/bench.yml", "src/**", "ui/**", "Cargo.toml", "build.rs"]
 permissions:
   contents: write
 jobs:
@@ -13,10 +13,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup update stable && rustc --version
         shell: bash
-      - name: Build Win32
+      - name: Tests
+        run: cargo test --release
+      - name: Build
         run: cargo build --release
-      - name: Build Slint
-        run: cargo build --release --manifest-path poc-slint/Cargo.toml
       - name: Bench
         run: pwsh -File bench/bench.ps1 -Out bench-out
       - uses: actions/upload-artifact@v4

@@ -1,5 +1,5 @@
 //! Persistance : une note = un fichier `.md` (front matter simple + texte markdown).
-use std::{fs, path::{Path, PathBuf}, time::{Instant, SystemTime, UNIX_EPOCH}};
+use std::{fs, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
 
 pub struct Note {
     pub id: String,
@@ -10,8 +10,6 @@ pub struct Note {
     pub font: f32,
     pub pinned: bool,
     pub open: bool,
-    /// Instant de la dernière modification non sauvegardée.
-    pub dirty: Option<Instant>,
 }
 
 pub const PALETTE: [[u8; 3]; 8] = [
@@ -23,12 +21,25 @@ impl Note {
     pub fn new(text: &str, color: [u8; 3], pos: Option<[f32; 2]>) -> Self {
         let ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
         Note { id: format!("note-{ms}"), text: text.into(), color, pos, size: [300.0, 320.0],
-               font: 16.0, pinned: false, open: true, dirty: Some(Instant::now()) }
+               font: 16.0, pinned: false, open: true }
+    }
+
+    /// Lignes de texte sans les marqueurs markdown les plus courants.
+    fn plain_lines(&self) -> impl Iterator<Item = String> + '_ {
+        self.text.lines().map(|l| {
+            let l = l.trim_start_matches(['#', '>', '-', '*', '+', ' ', '\t']);
+            let l = l.strip_prefix("[ ] ").or_else(|| l.strip_prefix("[x] ")).unwrap_or(l);
+            l.replace(['*', '=', '~', '`'], "").replace("++", "").trim().to_string()
+        }).filter(|l| !l.is_empty() && !l.starts_with("``"))
     }
 
     pub fn title(&self) -> String {
-        let l = self.text.lines().map(|l| l.trim_start_matches(['#', '>', '-', '*', ' ']).trim()).find(|l| !l.is_empty());
-        l.map_or("(note vide)".into(), |l| l.chars().take(40).collect())
+        self.plain_lines().next().map_or("Note vide".into(), |l| l.chars().take(60).collect())
+    }
+
+    /// Aperçu : la ligne qui suit le titre.
+    pub fn preview(&self) -> String {
+        self.plain_lines().nth(1).map_or(String::new(), |l| l.chars().take(80).collect())
     }
 
     fn serialize(&self) -> String {
@@ -42,7 +53,6 @@ impl Note {
         let raw: &str = &raw.replace("\r\n", "\n"); // fichiers édités avec le Bloc-notes
         let mut n = Note::new("", PALETTE[0], None);
         n.id = id;
-        n.dirty = None;
         let (head, body) = match raw.strip_prefix("---\n").and_then(|r| r.split_once("\n---\n")) {
             Some((h, b)) => (h, b),
             None => ("", raw), // fichier .md ordinaire : tout est du texte
@@ -67,17 +77,23 @@ impl Note {
 
     pub fn save(&mut self, dir: &Path) -> std::io::Result<()> {
         fs::create_dir_all(dir)?;
-        fs::write(dir.join(format!("{}.md", self.id)), self.serialize())?;
-        self.dirty = None;
+        // Écriture atomique : un arrêt brutal ne laisse jamais une note à moitié écrite.
+        let tmp = dir.join(format!("{}.md.tmp", self.id));
+        fs::write(&tmp, self.serialize())?;
+        fs::rename(&tmp, dir.join(format!("{}.md", self.id)))?;
         Ok(())
     }
 
     /// Déplace la note dans `.corbeille` plutôt que de la détruire.
-    pub fn trash(&self, dir: &Path) {
+    pub fn trash(&self, dir: &Path) -> std::io::Result<()> {
         let t = dir.join(".corbeille");
-        if fs::create_dir_all(&t).is_ok() {
-            let _ = fs::rename(dir.join(format!("{}.md", self.id)), t.join(format!("{}.md", self.id)));
-        }
+        fs::create_dir_all(&t)?;
+        fs::rename(dir.join(format!("{}.md", self.id)), t.join(format!("{}.md", self.id)))
+    }
+
+    /// Sort la note de la corbeille.
+    pub fn untrash(&self, dir: &Path) -> std::io::Result<()> {
+        fs::rename(dir.join(".corbeille").join(format!("{}.md", self.id)), dir.join(format!("{}.md", self.id)))
     }
 }
 
@@ -113,6 +129,7 @@ pub fn notes_dir() -> PathBuf {
     fs::read_to_string(config_file()).ok().map(|s| PathBuf::from(s.trim())).filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(default_dir)
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn set_notes_dir(p: &Path) -> std::io::Result<()> {
     let f = config_file();
     fs::create_dir_all(f.parent().unwrap())?;
@@ -135,6 +152,13 @@ mod tests {
         let m = Note::parse("x".into(), &n.serialize());
         assert_eq!((m.text.as_str(), m.color, m.pos, m.pinned), (n.text.as_str(), [1, 2, 3], Some([10.0, 20.0]), true));
     }
+    #[test]
+    fn title_and_preview() {
+        let n = Note::new("# Courses\n\n- [ ] **Pain** frais\n", [0; 3], None);
+        assert_eq!((n.title().as_str(), n.preview().as_str()), ("Courses", "Pain frais"));
+        assert_eq!(Note::new("", [0; 3], None).title(), "Note vide");
+    }
+
     #[test]
     fn plain_md() {
         assert_eq!(Note::parse("x".into(), "juste du texte").text, "juste du texte");

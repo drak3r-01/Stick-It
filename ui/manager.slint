@@ -1,0 +1,225 @@
+// Fenêtre « Stick-It » : toutes les notes, recherche, affichage/masquage, corbeille, dossier.
+// Suit le thème clair/sombre du système, à la manière des listes groupées des Apple HIG.
+import { Palette } from "std-widgets.slint";
+import { IconButton, Icons, Tip } from "common.slint";
+
+export struct NoteItem { id: string, title: string, preview: string, color: color, open: bool }
+
+global T {
+    in-out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <color> bg: dark ? #1c1c1e : #f2f2f7;
+    out property <color> card: dark ? #2c2c2e : #ffffff;
+    out property <color> sep: dark ? #3a3a3c : #e5e5ea;
+    out property <color> text: dark ? #f5f5f7 : #1d1d1f;
+    out property <color> text2: dark ? #98989d : #6e6e73;
+    out property <color> fill: dark ? #3a3a3c : #e3e3e8;
+    out property <color> accent: dark ? #0a84ff : #007aff;
+    out property <color> hover: dark ? #ffffff10 : #0000000a;
+    out property <color> red: dark ? #ff453a : #ff3b30;
+}
+
+component Button inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> primary;
+    callback clicked;
+    height: 32px;
+    min-width: l.preferred-width;
+    border-radius: 8px;
+    background: primary ? (ta.pressed ? T.accent.darker(0.25) : ta.has-hover ? T.accent.darker(0.1) : T.accent)
+                        : (ta.pressed ? T.sep : ta.has-hover ? T.fill.darker(0.03) : T.fill);
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { root.clicked(); }
+    l := HorizontalLayout {
+        padding-left: 12px; padding-right: 14px; spacing: 6px;
+        alignment: center;
+        if icon != "": Path {
+            width: 14px; height: 14px; y: (parent.height - 14px) / 2;
+            viewbox-width: 16; viewbox-height: 16; commands: root.icon;
+            stroke: primary ? #ffffff : T.text; stroke-width: 1.8px; stroke-line-cap: round; fill: transparent;
+        }
+        Text { text: root.text; color: primary ? #ffffff : T.text; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+component Row inherits Rectangle {
+    in property <NoteItem> item;
+    in property <bool> last;
+    in property <length> win-w;
+    callback open();
+    callback toggle();
+    callback trash();
+    height: 58px;
+    background: ta.pressed ? T.sep : ta.has-hover ? T.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: item.title;
+    ta := TouchArea { clicked => { root.open(); } double-clicked => { root.open(); } }
+    // Pastille de couleur, façon post-it.
+    Rectangle {
+        x: 14px; y: (parent.height - 26px) / 2; width: 22px; height: 26px; border-radius: 5px;
+        background: item.color;
+        border-width: 1px; border-color: #00000018;
+        opacity: item.open ? 1 : 0.45;
+        drop-shadow-blur: 3px; drop-shadow-color: #0000001c; drop-shadow-offset-y: 1px;
+    }
+    VerticalLayout {
+        x: 50px; width: parent.width - 50px - 76px;
+        alignment: center; spacing: 2px;
+        Text { text: item.title; color: item.open ? T.text : T.text2; font-size: 14px; font-weight: 600; overflow: elide; }
+        Text { text: item.preview != "" ? item.preview : (item.open ? "Affichée" : "Masquée"); color: T.text2; font-size: 12px; overflow: elide; }
+    }
+    HorizontalLayout {
+        x: parent.width - 70px; width: 64px; alignment: end; spacing: 2px;
+        padding-top: (parent.height - 28px) / 2; padding-bottom: self.padding-top;
+        opacity: ta.has-hover || b1.hot || b2.hot ? 1 : 0;
+        animate opacity { duration: 120ms; }
+        b1 := IconButton { icon: item.open ? Icons.eye-off : Icons.eye; ink: T.text; tip: item.open ? "Masquer" : "Afficher"; win-w: root.win-w; tip-above: true; clicked => { root.toggle(); } }
+        b2 := IconButton { icon: Icons.trash; ink: T.red; tip: "Placer dans la corbeille"; win-w: root.win-w; tip-above: true; clicked => { root.trash(); } }
+    }
+    if !last: Rectangle { x: 50px; y: parent.height - 1px; height: 1px; width: parent.width - 50px; background: T.sep; }
+}
+
+export component Manager inherits Window {
+    title: "Stick-It";
+    icon: @image-url("../assets/logo/png/icon-64.png");
+    default-font-family: "Inter";
+    preferred-width: 400px;
+    preferred-height: 580px;
+    min-width: 320px;
+    min-height: 380px;
+    background: T.bg;
+
+    in property <[NoteItem]> notes;
+    in property <int> total;
+    in property <string> folder;
+    in property <bool> can-pick-folder;
+    in property <string> toast;
+    in property <bool> toast-undo;
+    in-out property <string> query;
+
+    callback new-note();
+    callback open-note(string);
+    callback toggle-note(string);
+    callback trash-note(string);
+    callback undo-trash();
+    callback search(string);
+    callback pick-folder();
+    callback open-folder();
+    callback show-all();
+
+    public function focus-search() { search-input.focus(); }
+
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.modifiers.control && (e.text == "n" || e.text == "N")) { root.new-note(); return accept; }
+            if (e.modifiers.control && (e.text == "f" || e.text == "F")) { search-input.focus(); return accept; }
+            reject
+        }
+        VerticalLayout {
+            padding: 20px; padding-top: 18px; spacing: 14px;
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    Text { text: "Notes"; color: T.text; font-size: 26px; font-weight: 700; }
+                    Text { text: root.total == 0 ? "Aucune note" : root.total == 1 ? "1 note" : root.total + " notes"; color: T.text2; font-size: 12px; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; horizontal-stretch: 0; Button { text: "Nouvelle note"; icon: Icons.plus; primary: true; clicked => { root.new-note(); } } }
+            }
+            // Champ de recherche.
+            Rectangle {
+                height: 34px; border-radius: 9px; background: T.fill;
+                border-width: search-input.has-focus ? 2px : 0px; border-color: T.accent.with-alpha(0.55);
+                Path { x: 10px; width: 15px; height: 15px; y: (parent.height - 15px) / 2; viewbox-width: 16; viewbox-height: 16;
+                       commands: Icons.search; stroke: T.text2; stroke-width: 1.7px; stroke-line-cap: round; fill: transparent; }
+                if root.query == "": Text { x: 33px; text: "Rechercher"; color: T.text2; font-size: 13.5px; vertical-alignment: center; height: parent.height; }
+                search-input := TextInput {
+                    x: 33px; width: parent.width - 33px - 30px; height: parent.height;
+                    vertical-alignment: center; font-size: 13.5px; color: T.text;
+                    selection-background-color: T.accent.with-alpha(0.35);
+                    text <=> root.query;
+                    edited => { root.search(self.text); }
+                    accessible-label: "Rechercher";
+                    key-pressed(e) => { if (e.text == Key.Escape) { self.text = ""; root.search(""); return accept; } reject }
+                }
+                if root.query != "": Rectangle {
+                    x: parent.width - 26px; y: (parent.height - 18px) / 2; width: 18px; height: 18px; border-radius: 9px;
+                    background: T.text2.with-alpha(clear-ta.has-hover ? 0.6 : 0.4);
+                    Path { width: 8px; height: 8px; x: 5px; y: 5px; viewbox-width: 16; viewbox-height: 16; commands: Icons.close; stroke: T.card; stroke-width: 3px; stroke-line-cap: round; }
+                    clear-ta := TouchArea { clicked => { root.query = ""; root.search(""); } }
+                }
+            }
+            // Liste.
+            Rectangle {
+                border-radius: 12px; background: T.card;
+                clip: true;
+                if root.notes.length == 0: VerticalLayout {
+                    alignment: center; spacing: 6px;
+                    HorizontalLayout { alignment: center; Path { height: 34px; width: 34px; viewbox-width: 16; viewbox-height: 16; commands: Icons.note; stroke: T.text2; stroke-width: 1.1px; fill: transparent; } }
+                    Text { text: root.query != "" ? "Aucun résultat" : "Aucune note"; color: T.text; font-size: 15px; font-weight: 600; horizontal-alignment: center; }
+                    Text { text: root.query != "" ? "Essayez un autre mot." : "Créez-en une avec « Nouvelle note »."; color: T.text2; font-size: 12.5px; horizontal-alignment: center; }
+                }
+                list := Flickable {
+                    content-height: root.notes.length * 58px;
+                    for n[i] in root.notes: Row {
+                        y: i * 58px; width: list.width;
+                        item: n; last: i == root.notes.length - 1; win-w: root.width;
+                        open => { root.open-note(n.id); }
+                        toggle => { root.toggle-note(n.id); }
+                        trash => { root.trash-note(n.id); }
+                    }
+                }
+                // Défilement : fine barre superposée.
+                if list.content-height > list.height: Rectangle {
+                    x: parent.width - 6px; width: 3px; border-radius: 1.5px;
+                    height: max(24px, parent.height * list.height / list.content-height);
+                    y: (-list.content-y) / (list.content-height - list.height) * (parent.height - self.height);
+                    background: T.text2.with-alpha(0.45);
+                }
+            }
+            // Pied : dossier des notes.
+            HorizontalLayout {
+                spacing: 8px; height: 30px;
+                Path { width: 15px; height: 15px; y: (parent.height - 15px) / 2; viewbox-width: 16; viewbox-height: 16;
+                       commands: Icons.folder; stroke: T.text2; stroke-width: 1.4px; fill: transparent; }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    Text { width: parent.width; height: parent.height; text: root.folder; color: folder-ta.has-hover ? T.accent : T.text2; font-size: 12px; overflow: elide; vertical-alignment: center; }
+                    folder-ta := TouchArea { mouse-cursor: pointer; clicked => { root.open-folder(); } }
+                }
+                if root.can-pick-folder: Rectangle {
+                    horizontal-stretch: 0;
+                    width: ch.preferred-width + 16px; border-radius: 6px;
+                    background: ch-ta.has-hover ? T.hover : transparent;
+                    ch := Text { text: "Changer…"; color: T.accent; font-size: 12px; font-weight: 600; vertical-alignment: center; horizontal-alignment: center; }
+                    ch-ta := TouchArea { clicked => { root.pick-folder(); } }
+                }
+            }
+        }
+        // Message temporaire (corbeille, erreurs), avec « Annuler ».
+        Rectangle {
+            x: (parent.width - self.width) / 2; y: parent.height - self.height - 62px;
+            width: min(parent.width - 40px, tl.preferred-width);
+            height: 38px; border-radius: 19px;
+            background: T.dark ? #3a3a3c : #1d1d1f;
+            drop-shadow-blur: 16px; drop-shadow-color: #0000003a; drop-shadow-offset-y: 4px;
+            opacity: root.toast != "" ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity { duration: 180ms; easing: ease-out; }
+            tl := HorizontalLayout {
+                padding-left: 16px; padding-right: 8px; spacing: 6px;
+                Text { text: root.toast; color: #f5f5f7; font-size: 12.5px; vertical-alignment: center; overflow: elide; }
+                if root.toast-undo: Rectangle {
+                    width: u.preferred-width + 20px;
+                    border-radius: 14px; y: 5px; height: 28px;
+                    background: u-ta.has-hover ? #ffffff1c : transparent;
+                    u := Text { text: "Annuler"; color: #64d2ff; font-size: 12.5px; font-weight: 700; vertical-alignment: center; horizontal-alignment: center; }
+                    u-ta := TouchArea { clicked => { root.undo-trash(); } }
+                }
+            }
+        }
+    }
+}
