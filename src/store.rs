@@ -39,7 +39,7 @@ impl Note {
     }
 
     fn parse(id: String, raw: &str) -> Self {
-        let raw = &raw.replace("\r\n", "\n"); // fichiers édités avec le Bloc-notes
+        let raw: &str = &raw.replace("\r\n", "\n"); // fichiers édités avec le Bloc-notes
         let mut n = Note::new("", PALETTE[0], None);
         n.id = id;
         n.dirty = None;
