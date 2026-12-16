@@ -34,6 +34,8 @@ struct NoteWin {
     restyling: bool,
     focused: bool,
     scroll_x: i32,
+    hover: i32,
+    tracking: bool,
     cursor_para: Option<usize>,
     text: Vec<u16>,
     overlays: Vec<md::Overlay>,
@@ -117,6 +119,7 @@ pub fn run() {
             return;
         }
         let _ = LoadLibraryW(w!("Msftedit.dll"));
+        crate::gfx::start();
         let hinst: HINSTANCE = GetModuleHandleW(None).unwrap().into();
         let dpi = GetDpiForSystem() as i32;
         let dir = store::notes_dir();
@@ -403,6 +406,20 @@ fn client(h: HWND) -> RECT { let mut r = RECT::default(); unsafe { let _ = GetCl
 fn tools_width() -> i32 { TOOLS.iter().map(|t| s(t.w)).sum() }
 
 enum Hit { Close, Menu, Plus, Tool(usize), None }
+fn hit_code(h: &Hit) -> i32 { match h { Hit::Close => 0, Hit::Menu => 1, Hit::Plus => 2, Hit::Tool(i) => 10 + *i as i32, Hit::None => -1 } }
+
+/// Ombre portée, coins arrondis (Windows 11) et liseré de couleur, via DWM.
+fn dwm_look(h: HWND, border: [u8; 3]) {
+    use windows::Win32::Graphics::Dwm::*;
+    unsafe {
+        let m = windows::Win32::UI::Controls::MARGINS { cxLeftWidth: 1, cxRightWidth: 1, cyTopHeight: 1, cyBottomHeight: 1 };
+        let _ = DwmExtendFrameIntoClientArea(h, &m);
+        let round: i32 = 2;
+        let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(33), &round as *const i32 as *const c_void, 4);
+        let bc = rgb(border).0;
+        let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(34), &bc as *const u32 as *const c_void, 4);
+    }
+}
 
 fn hit(w: &NoteWin, x: i32, y: i32) -> Hit {
     let cw = client(w.hwnd).right;
@@ -434,7 +451,7 @@ fn open_note_window(id: &str, focus: bool) {
     let n = &a.notes[i];
     let (x, y) = n.pos.map_or((CW_USEDEFAULT, CW_USEDEFAULT), |p| (p[0] as i32, p[1] as i32));
     let mut w = Box::new(NoteWin { hwnd: HWND::default(), edit: HWND::default(), id: id.to_string(), ready: false, restyling: false, focused: false,
-        scroll_x: 0, cursor_para: None, text: vec![], overlays: vec![] });
+        scroll_x: 0, hover: -1, tracking: false, cursor_para: None, text: vec![], overlays: vec![] });
     let ptr: *mut NoteWin = &mut *w;
     a.wins.push(w);
     unsafe {
@@ -479,41 +496,58 @@ fn paint_note(w: &NoteWin) {
         let bmp = CreateCompatibleBitmap(hdc, r.right, r.bottom);
         let old = SelectObject(mem, bmp.into());
         fill(mem, &r, bg);
-        let bar = RECT { left: 0, top: 0, right: r.right, bottom: title_h() };
-        fill(mem, &bar, mix(fg, bg, 0.08));
+        let (tl, tr) = (margin(), r.right - margin());
+        let f = |v: i32| v as f32;
+        // Formes (GDI+, anti-crénelées) : bandeau, boutons, cellules d'outils, coin corné, liseré.
+        {
+            let g = crate::gfx::G::new(mem);
+            g.vgrad(0.0, 0.0, f(r.right), f(title_h()), fg, 30, fg, 12);
+            g.line(0.0, f(title_h()) - 0.5, f(r.right), f(title_h()) - 0.5, 1.0, fg, 26);
+            let lw = s(2) as f32 * 0.8;
+            for k in 0..3 {
+                let (cx, cy) = (f(r.right - s(30) * (k + 1) + s(15)), f(title_h()) / 2.0);
+                let hot = w.hover == k;
+                if hot { g.circle(cx, cy, f(s(11)), fg, if k == 0 { 60 } else { 40 }); }
+                let (c, d) = (fg, f(s(5)));
+                let alpha = if hot { 255 } else { 170 };
+                match k {
+                    0 => { g.line(cx - d, cy - d, cx + d, cy + d, lw, c, alpha); g.line(cx - d, cy + d, cx + d, cy - d, lw, c, alpha); }
+                    1 => for dx in [-1.0, 0.0, 1.0] { g.circle(cx + dx * f(s(5)), cy, f(s(1)) + 0.7, c, alpha); },
+                    _ => { g.line(cx - d, cy, cx + d, cy, lw, c, alpha); g.line(cx, cy - d, cx, cy + d, lw, c, alpha); }
+                }
+            }
+            // cellules d'outils (défilement horizontal, sans barre visible)
+            let mut x = tl - w.scroll_x;
+            for (i, t) in TOOLS.iter().enumerate() {
+                let (cx0, cw) = (f(x), f(s(t.w) - s(2)));
+                if cx0 + cw > f(tl) && cx0 < f(tr) {
+                    let (cy0, ch) = (f(title_h() + s(3)), f(tool_h() - s(5)));
+                    let hot = w.hover == 10 + i as i32;
+                    g.rrect(cx0, cy0, cw, ch, f(s(7)), fg, if hot { 46 } else { 16 });
+                    if t.style == 5 { g.rrect(cx0 + f(s(6)), cy0 + f(s(4)), cw - f(s(12)), ch - f(s(8)), f(s(3)), [255, 224, 70], 255); }
+                }
+                x += s(t.w);
+            }
+            // coin corné
+            let (c, e) = (f(r.right), f(r.bottom));
+            let z = f(s(16));
+            g.tri([(c, e - z), (c, e), (c - z, e)], fg, 34);
+            g.rrect_line(0.5, 0.5, f(r.right) - 1.0, f(r.bottom) - 1.0, f(s(8)), 1.0, fg, 38);
+        }
         SetBkMode(mem, TRANSPARENT);
         SetTextColor(mem, rgb(fg));
         SelectObject(mem, a.font.into());
-        for (k, label) in ["×", "≡", "+"].iter().enumerate() {
-            let x = r.right - s(30) * (k as i32 + 1);
-            text_out(mem, label, RECT { left: x, top: 0, right: x + s(30), bottom: title_h() }, DT_CENTER);
-        }
-        // Barre d'outils défilante (sans barre visible).
-        let (tl, tr) = (margin(), r.right - margin());
         SaveDC(mem);
         IntersectClipRect(mem, tl, title_h(), tr, title_h() + tool_h());
         let mut x = tl - w.scroll_x;
         for t in &TOOLS {
-            let cell = RECT { left: x, top: title_h() + s(2), right: x + s(t.w) - s(2), bottom: title_h() + tool_h() - s(2) };
-            fill(mem, &cell, mix(fg, bg, 0.06));
-            if t.style == 5 { fill(mem, &RECT { left: cell.left + s(6), top: cell.top + s(3), right: cell.right - s(6), bottom: cell.bottom - s(3) }, [255, 224, 70]); }
+            let cell = RECT { left: x, top: title_h() + s(3), right: x + s(t.w) - s(2), bottom: title_h() + tool_h() - s(2) };
             SelectObject(mem, [a.font, a.font_b, a.font_i, a.font_u, a.font_s, a.font, a.font_m][t.style as usize].into());
             SetTextColor(mem, rgb(if t.style == 5 { [30; 3] } else { fg }));
             text_out(mem, t.label, cell, DT_CENTER);
             x += s(t.w);
         }
         let _ = RestoreDC(mem, -1);
-        // Bordure et poignée de redimensionnement.
-        let pen = CreatePen(PS_SOLID, 1, rgb(mix(fg, bg, 0.25)));
-        let (op, ob) = (SelectObject(mem, pen.into()), SelectObject(mem, GetStockObject(NULL_BRUSH)));
-        let _ = Rectangle(mem, 0, 0, r.right, r.bottom);
-        for k in [4, 8, 12] {
-            let _ = MoveToEx(mem, r.right - s(k) - 1, r.bottom - 3, None);
-            let _ = LineTo(mem, r.right - 3, r.bottom - s(k) - 1);
-        }
-        SelectObject(mem, op);
-        SelectObject(mem, ob);
-        let _ = DeleteObject(pen.into());
         let _ = BitBlt(hdc, 0, 0, r.right, r.bottom, Some(mem), 0, 0, SRCCOPY);
         SelectObject(mem, old);
         let _ = DeleteObject(bmp.into());
@@ -525,6 +559,7 @@ fn paint_note(w: &NoteWin) {
 fn apply_look(id: &str) {
     let (Some(w), Some(i)) = (win_of(id), note_idx(id)) else { return };
     send(w.edit, EM_SETBKGNDCOLOR, 0, rgb(app().notes[i].color).0 as isize);
+    { let c = app().notes[i].color; dwm_look(w.hwnd, mix(ink(c), c, 0.3)); }
     restyle(w);
     unsafe { let _ = InvalidateRect(Some(w.hwnd), None, false); }
     let n = &mut app().notes[i];
@@ -551,7 +586,7 @@ unsafe extern "system" fn note_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         }
         let Some(w) = nw(hwnd) else { return DefWindowProcW(hwnd, msg, wp, lp) };
         match msg {
-            WM_CREATE => create_edit(w),
+            WM_CREATE => { create_edit(w); if let Some(i) = note_idx(&w.id) { let c = app().notes[i].color; dwm_look(hwnd, mix(ink(c), c, 0.3)); } }
             WM_NCCALCSIZE => return LRESULT(0),
             WM_ERASEBKGND => return LRESULT(1),
             WM_PAINT => paint_note(w),
@@ -579,6 +614,17 @@ unsafe extern "system" fn note_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 let pinned = note_idx(&w.id).is_some_and(|i| app().notes[i].pinned);
                 if !pinned { let p = &mut *(lp.0 as *mut WINDOWPOS); p.flags &= !SWP_NOZORDER; p.hwndInsertAfter = HWND_BOTTOM; }
             }
+            WM_MOUSEMOVE => {
+                let (x, y) = ((lp.0 & 0xFFFF) as i16 as i32, ((lp.0 >> 16) & 0xFFFF) as i16 as i32);
+                let hv = hit_code(&hit(w, x, y));
+                if !w.tracking {
+                    let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+                    let _ = TrackMouseEvent(&mut t);
+                    w.tracking = true;
+                }
+                if hv != w.hover { w.hover = hv; let _ = InvalidateRect(Some(hwnd), None, false); }
+            }
+            WM_MOUSELEAVE => { w.tracking = false; if w.hover != -1 { w.hover = -1; let _ = InvalidateRect(Some(hwnd), None, false); } }
             WM_LBUTTONDOWN => {
                 let (x, y) = ((lp.0 & 0xFFFF) as i16 as i32, ((lp.0 >> 16) & 0xFFFF) as i16 as i32);
                 match hit(w, x, y) {
@@ -977,9 +1023,10 @@ fn open_popup(w: &NoteWin) {
         let _ = GetWindowRect(w.hwnd, &mut r);
         let (pw, ph) = pop_size();
         let id = Box::into_raw(Box::new(w.id.clone()));
-        let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, w!("StickPop"), PCWSTR::null(), WS_POPUP | WS_BORDER,
+        let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, w!("StickPop"), PCWSTR::null(), WS_POPUP,
             (r.right - pw).max(0), r.top + title_h(), pw, ph, Some(w.hwnd), None, Some(a.hinst), Some(id as *const c_void)) else { return };
         a.pop = h;
+        if let Some(i) = note_idx(&w.id) { let c = app().notes[i].color; dwm_look(h, mix(ink(c), c, 0.3)); }
         let _ = ShowWindow(h, SW_SHOW);
         let _ = SetForegroundWindow(h);
     }
@@ -998,9 +1045,40 @@ fn paint_pop(h: HWND) {
         let mut ps = PAINTSTRUCT::default();
         let hdc = BeginPaint(h, &mut ps);
         let r = client(h);
-        fill(hdc, &r, [250; 3]);
+        let paper = mix(n.color, [255; 3], if is_dark(n.color) { 0.0 } else { 0.55 });
+        let card = if is_dark(n.color) { mix(n.color, [255; 3], 0.08) } else { paper };
+        let fg = ink(n.color);
+        fill(hdc, &r, card);
+        let f = |v: i32| v as f32;
+        {
+            let g = crate::gfx::G::new(hdc);
+            g.rrect_line(0.5, 0.5, f(r.right) - 1.0, f(r.bottom) - 1.0, f(s(10)), 1.0, fg, 44);
+            g.rrect(f(s(84)), f(s(66)), f(s(110)), f(s(24)), f(s(12)), fg, 22);
+            for (rc, it) in pop_items() {
+                let (cx, cy) = (f(rc.left + rc.right) / 2.0, f(rc.top + rc.bottom) / 2.0);
+                match it {
+                    Pop::Swatch(k) => {
+                        g.circle(cx, cy, f(s(9)), PALETTE[k], 255);
+                        g.rrect_line(cx - f(s(9)), cy - f(s(9)), f(s(18)), f(s(18)), f(s(9)), 1.0, fg, 60);
+                        if PALETTE[k] == n.color { g.rrect_line(cx - f(s(11)), cy - f(s(11)), f(s(22)), f(s(22)), f(s(11)), 2.0, fg, 230); }
+                    }
+                    Pop::Custom => {
+                        g.rrect_line(cx - f(s(9)), cy - f(s(9)), f(s(18)), f(s(18)), f(s(9)), 1.2, fg, 120);
+                        g.line(cx - f(s(4)), cy, cx + f(s(4)), cy, 1.4, fg, 200); g.line(cx, cy - f(s(4)), cx, cy + f(s(4)), 1.4, fg, 200);
+                    }
+                    Pop::Minus => g.line(cx - f(s(5)), cy, cx + f(s(5)), cy, 1.6, fg, 230),
+                    Pop::Plus => { g.line(cx - f(s(5)), cy, cx + f(s(5)), cy, 1.6, fg, 230); g.line(cx, cy - f(s(5)), cx, cy + f(s(5)), 1.6, fg, 230); }
+                    Pop::Pin => {
+                        let (x0, y0, w_, h_) = (f(rc.right - s(38)), f(rc.top + s(3)), f(s(36)), f(s(18)));
+                        g.rrect(x0, y0, w_, h_, h_ / 2.0, fg, if n.pinned { 200 } else { 50 });
+                        g.circle(if n.pinned { x0 + w_ - h_ / 2.0 } else { x0 + h_ / 2.0 }, y0 + h_ / 2.0, h_ / 2.0 - 2.5, card, 255);
+                    }
+                    _ => {}
+                }
+            }
+        }
         SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, rgb([30; 3]));
+        SetTextColor(hdc, rgb(fg));
         SelectObject(hdc, a.font.into());
         let lbl = |t: &str, x: i32, y: i32, w_: i32| text_out(hdc, t, RECT { left: s(x), top: s(y), right: s(x + w_), bottom: s(y + 22) }, DT_LEFT);
         lbl("Couleur", 12, 8, 100);
@@ -1009,24 +1087,10 @@ fn paint_pop(h: HWND) {
         text_out(hdc, &size, RECT { left: s(112), top: s(66), right: s(166), bottom: s(90) }, DT_CENTER);
         for (rc, it) in pop_items() {
             match it {
-                Pop::Swatch(k) => {
-                    fill(hdc, &rc, PALETTE[k]);
-                    let b = CreateSolidBrush(rgb(if PALETTE[k] == n.color { [30; 3] } else { [170; 3] }));
-                    for _ in 0..(if PALETTE[k] == n.color { 2 } else { 1 }) { FrameRect(hdc, &rc, b); }
-                    let _ = DeleteObject(b.into());
-                }
-                Pop::Custom => { fill(hdc, &rc, [235; 3]); text_out(hdc, "+", rc, DT_CENTER); }
-                Pop::Minus | Pop::Plus => { fill(hdc, &rc, [235; 3]); text_out(hdc, if matches!(it, Pop::Minus) { "−" } else { "+" }, rc, DT_CENTER); }
-                Pop::Pin => {
-                    let bx = RECT { left: rc.left, top: rc.top + s(4), right: rc.left + s(16), bottom: rc.top + s(20) };
-                    let b = CreateSolidBrush(rgb([90; 3]));
-                    FrameRect(hdc, &bx, b);
-                    let _ = DeleteObject(b.into());
-                    if n.pinned { text_out(hdc, "✓", bx, DT_CENTER); }
-                    text_out(hdc, "Toujours au premier plan", RECT { left: rc.left + s(24), ..rc }, DT_LEFT);
-                }
+                Pop::Pin => text_out(hdc, "Au premier plan", rc, DT_LEFT),
                 Pop::Manage => text_out(hdc, "Gérer les notes…", rc, DT_LEFT),
-                Pop::Delete => text_out(hdc, "Supprimer la note", rc, DT_LEFT),
+                Pop::Delete => { SetTextColor(hdc, rgb([200, 60, 60])); text_out(hdc, "Supprimer la note", rc, DT_LEFT); SetTextColor(hdc, rgb(fg)); }
+                _ => {}
             }
         }
         let _ = EndPaint(h, &ps);

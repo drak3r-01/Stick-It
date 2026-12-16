@@ -107,6 +107,8 @@ pub fn default_dir() -> PathBuf {
 }
 
 pub fn notes_dir() -> PathBuf {
+    // Variable d'environnement : démonstrations et bancs d'essai.
+    if let Some(d) = std::env::var_os("STICKIT_DIR") { return PathBuf::from(d); }
     fs::read_to_string(config_file()).ok().map(|s| PathBuf::from(s.trim())).filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(default_dir)
 }
 

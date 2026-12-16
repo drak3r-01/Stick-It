@@ -2,6 +2,8 @@
 mod md;
 mod store;
 #[cfg(windows)]
+mod gfx;
+#[cfg(windows)]
 mod win;
 
 #[cfg(windows)]
