@@ -70,6 +70,8 @@ export component NoteWindow inherits Window {
     in property <string> preedit;
     // Texte brut de la note, pour les lecteurs d'écran.
     in property <string> text-value;
+    in property <bool> empty;
+    in property <length> text-px: 15px;
     in property <bool> pinned;
     in property <int> palette-index;
     in property <bool> can-undo;
@@ -157,6 +159,14 @@ export component NoteWindow inherits Window {
                 moved => { if (self.pressed) { root.text-pointer(1, self.mouse-x, self.mouse-y, false, false, false); } }
                 scroll-event(e) => { root.scrolled(e.delta-y); accept }
             }
+        }
+
+        // Note vide : invitation à écrire.
+        if root.empty: Text {
+            x: 16px; y: root.header-h + 8px + (root.text-px * 1.5 - self.height) / 2;
+            text: "Écrivez quelque chose…";
+            font-size: root.text-px;
+            color: root.ink.with-alpha(0.38);
         }
 
         // Zones cliquables : cases à cocher et liens (au-dessus du texte).

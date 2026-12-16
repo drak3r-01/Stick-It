@@ -263,6 +263,8 @@ impl NoteView {
         ui.set_scroll_size(if self.total > 0.0 { (view / self.total).min(1.0) } else { 1.0 });
         ui.set_scroll_pos(if max > 0.0 { self.scroll / max } else { 0.0 });
         ui.set_at_top(self.scroll < 0.5);
+        ui.set_empty(self.doc.lines.len() == 1 && self.doc.lines[0].is_empty());
+        ui.set_text_px(self.theme.px / sf);
         if self.sel_bar && self.doc.has_sel() {
             let (s, _) = self.doc.sel();
             let (x, y, _) = self.pos_px(s, false);
