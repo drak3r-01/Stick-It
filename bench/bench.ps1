@@ -6,7 +6,9 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @"
 using System; using System.Runtime.InteropServices;
 public class M { [DllImport("user32.dll")] public static extern void mouse_event(int f,int x,int y,int d,int e);
-  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l); }
 "@
 [void][M]::SetProcessDPIAware()
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -23,7 +25,7 @@ function Up() { [M]::mouse_event(4,0,0,0,0); Start-Sleep -Milliseconds 300 }
 function Click($x, $y) { Move $x $y; Down; Up }
 function Drag($x1, $y1, $x2, $y2) { Move $x1 $y1; Down; for ($k = 1; $k -le 10; $k++) { [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(($x1 + ($x2 - $x1) * $k / 10), ($y1 + ($y2 - $y1) * $k / 10)); Start-Sleep -Milliseconds 40 }; Up }
 # L'image du runner ouvre parfois des boîtes de dialogue système (fichier d'échange) qui volent les clics.
-function Clean() { Get-Process | Where-Object { $_.MainWindowTitle -match '^(System Properties|Performance Options)$' } | ForEach-Object { Write-Host "Fermeture : $($_.ProcessName) - $($_.MainWindowTitle)"; Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }; Start-Sleep 1 }
+function Clean() { foreach ($t in "Performance Options", "System Properties") { $h = [M]::FindWindow($null, $t); if ($h -ne [IntPtr]::Zero) { Write-Host "Fermeture : $t"; [void][M]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) } }; Start-Sleep 1 }
 function Keys($k) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 300 }
 
 $r = [ordered]@{ screen = "$($scr.Width)x$($scr.Height)"; os = [System.Environment]::OSVersion.VersionString; cpus = [Environment]::ProcessorCount; exe_bytes = (Get-Item $Exe).Length }
@@ -49,7 +51,7 @@ $r.modules_total = $mods.Count
 $r.gpu_modules = @($mods | Where-Object { $_ -match "d3d|dxgi|opengl|vulkan|dcomp|d2d|nvapi|amdxc|igd|wgl|webview" })
 
 # Survol du bandeau : boutons et infobulle.
-Clean; Move 294 57; Start-Sleep -Milliseconds 900; Shot "2-survol"
+Clean; Clean; Move 294 57; Start-Sleep -Milliseconds 900; Shot "2-survol"
 # Édition : clic dans le texte, fin de ligne, saisie avec markdown.
 Click 200 237; Keys "{END} bio et **frais**"; Shot "3-edition"
 # Sélection à la souris : barre de format contextuelle.

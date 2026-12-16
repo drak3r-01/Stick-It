@@ -3,7 +3,7 @@ color: #FFF1A6
 pos: 40,40
 size: 330,400
 font: 16
-pinned: false
+pinned: true
 open: true
 ---
 # Courses du week-end
