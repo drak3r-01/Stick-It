@@ -22,6 +22,8 @@ function Down() { [M]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 60 }
 function Up() { [M]::mouse_event(4,0,0,0,0); Start-Sleep -Milliseconds 300 }
 function Click($x, $y) { Move $x $y; Down; Up }
 function Drag($x1, $y1, $x2, $y2) { Move $x1 $y1; Down; for ($k = 1; $k -le 10; $k++) { [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(($x1 + ($x2 - $x1) * $k / 10), ($y1 + ($y2 - $y1) * $k / 10)); Start-Sleep -Milliseconds 40 }; Up }
+# L'image du runner ouvre parfois des boîtes de dialogue système (fichier d'échange) qui volent les clics.
+function Clean() { Get-Process | Where-Object { $_.MainWindowTitle -and $_.ProcessName -notmatch '^(explorer|stick-it|pwsh|powershell)$' } | ForEach-Object { Write-Host "Fermeture : $($_.ProcessName) - $($_.MainWindowTitle)"; Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }; Start-Sleep 1 }
 function Keys($k) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 300 }
 
 $r = [ordered]@{ screen = "$($scr.Width)x$($scr.Height)"; os = [System.Environment]::OSVersion.VersionString; cpus = [Environment]::ProcessorCount; exe_bytes = (Get-Item $Exe).Length }
@@ -29,7 +31,7 @@ $dir = Join-Path $env:RUNNER_TEMP "notes"
 Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
 Copy-Item -Recurse bench\demo $dir
 $env:STICKIT_DIR = $dir
-(New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
+Clean; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
 Move 900 700
 $p = Start-Process $Exe -PassThru
 Start-Sleep 5
@@ -47,7 +49,7 @@ $r.modules_total = $mods.Count
 $r.gpu_modules = @($mods | Where-Object { $_ -match "d3d|dxgi|opengl|vulkan|dcomp|d2d|nvapi|amdxc|igd|wgl|webview" })
 
 # Survol du bandeau : boutons et infobulle.
-Move 294 57; Start-Sleep -Milliseconds 900; Shot "2-survol"
+Clean; Move 294 57; Start-Sleep -Milliseconds 900; Shot "2-survol"
 # Édition : clic dans le texte, fin de ligne, saisie avec markdown.
 Click 200 237; Keys "{END} bio et **frais**"; Shot "3-edition"
 # Sélection à la souris : barre de format contextuelle.
