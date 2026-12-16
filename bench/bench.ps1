@@ -7,8 +7,24 @@ Add-Type @"
 using System; using System.Runtime.InteropServices;
 public class M { [DllImport("user32.dll")] public static extern void mouse_event(int f,int x,int y,int d,int e);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
-  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l); }
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+  // Ferme les boîtes de dialogue visibles (classe #32770) et renvoie leurs titres.
+  public static string CloseDialogs() {
+    var r = new System.Text.StringBuilder();
+    EnumWindows((h, l) => {
+      if (!IsWindowVisible(h)) return true;
+      var c = new System.Text.StringBuilder(64); GetClassName(h, c, 64);
+      if (c.ToString() != "#32770") return true;
+      var t = new System.Text.StringBuilder(256); GetWindowText(h, t, 256);
+      r.Append(t).Append("; "); PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); return true;
+    }, IntPtr.Zero);
+    return r.ToString();
+  } }
 "@
 [void][M]::SetProcessDPIAware()
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -25,7 +41,7 @@ function Up() { [M]::mouse_event(4,0,0,0,0); Start-Sleep -Milliseconds 300 }
 function Click($x, $y) { Move $x $y; Down; Up }
 function Drag($x1, $y1, $x2, $y2) { Move $x1 $y1; Down; for ($k = 1; $k -le 10; $k++) { [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(($x1 + ($x2 - $x1) * $k / 10), ($y1 + ($y2 - $y1) * $k / 10)); Start-Sleep -Milliseconds 40 }; Up }
 # L'image du runner ouvre parfois des boîtes de dialogue système (fichier d'échange) qui volent les clics.
-function Clean() { foreach ($t in "Performance Options", "System Properties") { $h = [M]::FindWindow($null, $t); if ($h -ne [IntPtr]::Zero) { Write-Host "Fermeture : $t"; [void][M]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) } }; Start-Sleep 1 }
+function Clean() { $t = [M]::CloseDialogs(); if ($t) { Write-Host "Fermeture : $t"; Start-Sleep 1 } }
 function Keys($k) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 300 }
 
 $r = [ordered]@{ screen = "$($scr.Width)x$($scr.Height)"; os = [System.Environment]::OSVersion.VersionString; cpus = [Environment]::ProcessorCount; exe_bytes = (Get-Item $Exe).Length }
@@ -51,16 +67,16 @@ $r.modules_total = $mods.Count
 $r.gpu_modules = @($mods | Where-Object { $_ -match "d3d|dxgi|opengl|vulkan|dcomp|d2d|nvapi|amdxc|igd|wgl|webview" })
 
 # Survol du bandeau : boutons et infobulle.
-Clean; Clean; Move 294 57; Start-Sleep -Milliseconds 900; Shot "2-survol"
+Clean; Move 294 57; Start-Sleep -Milliseconds 900; Shot "2-survol"
 # Édition : clic dans le texte, fin de ligne, saisie avec markdown.
-Click 200 237; Keys "{END} bio et **frais**"; Shot "3-edition"
+Clean; Click 200 237; Keys "{END} bio et **frais**"; Shot "3-edition"
 # Sélection à la souris : barre de format contextuelle.
-Drag 60 145 300 168; Shot "4-selection"
+Clean; Drag 60 145 300 168; Shot "4-selection"
 Keys "^b"; Shot "5-gras"
 # Menu « ... » (menu natif Windows).
-Click 323 57; Start-Sleep -Milliseconds 600; Shot "6-menu"; Keys "{ESC}"
+Clean; Click 323 57; Start-Sleep -Milliseconds 600; Shot "6-menu"; Keys "{ESC}"
 # Clic droit : menu contextuel natif.
-Click 200 300; Move 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Shot "7-clic-droit"; Keys "{ESC}"
+Clean; Click 200 300; Move 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Shot "7-clic-droit"; Keys "{ESC}"
 # Seconde instance : réveille la première, qui affiche le gestionnaire.
 Start-Process $Exe; Start-Sleep 3; Shot "8-gestionnaire"
 $p.Refresh(); $r.working_set_after_mb = [math]::Round($p.WorkingSet64 / 1MB, 1); $r.peak_working_set_mb = [math]::Round($p.PeakWorkingSet64 / 1MB, 1)
