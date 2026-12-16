@@ -144,8 +144,7 @@ impl NoteView {
     pub fn refresh(&mut self, follow_caret: bool) {
         let t0 = Instant::now();
         self.refresh_inner(follow_caret);
-        static PROFILE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if *PROFILE.get_or_init(|| std::env::var_os("STICKIT_PROFILE").is_some()) { eprintln!("refresh {:?}", t0.elapsed()); }
+        if profiling() { eprintln!("refresh {:?}", t0.elapsed()); }
     }
 
     fn refresh_inner(&mut self, follow_caret: bool) {
@@ -344,6 +343,7 @@ impl NoteView {
     // ---------- Événements ----------
 
     pub fn set_focused(&mut self, f: bool) {
+        if profiling() { eprintln!("focused {f}"); }
         if self.focused == f { return; }
         self.focused = f;
         if !f { self.sel_bar = false; self.drag = None; self.autoscroll.stop(); }
@@ -391,6 +391,7 @@ impl NoteView {
     }
 
     pub fn pointer(&mut self, kind: i32, x: f32, y: f32, shift: bool, _ctrl: bool, right: bool) -> Option<Act> {
+        if profiling() && kind != 2 { eprintln!("pointer {kind} {x:.0},{y:.0} right={right}"); }
         match kind {
             0 => {
                 self.focused = true;
@@ -513,6 +514,7 @@ impl NoteView {
     // ---------- Clavier ----------
 
     pub fn key(&mut self, text: &str, ctrl: bool, shift: bool, alt: bool) -> (bool, Option<Act>) {
+        if profiling() { eprintln!("key {text:?} ctrl={ctrl} shift={shift} alt={alt}"); }
         let Some(c) = text.chars().next() else { return (false, None) };
         let rev = self.doc.rev;
         let k = |key: Key| c == char::from(key);
@@ -948,4 +950,10 @@ impl Doc {
     pub fn line_end_pos(&self, l: usize) -> Pos {
         if l + 1 < self.lines.len() { Pos::new(l + 1, 0) } else { Pos::new(l, self.lines[l].len()) }
     }
+}
+
+/// Traces de diagnostic sur la sortie d'erreur quand STICKIT_PROFILE est défini.
+pub fn profiling() -> bool {
+    static P: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *P.get_or_init(|| std::env::var_os("STICKIT_PROFILE").is_some())
 }
