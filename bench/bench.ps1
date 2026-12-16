@@ -23,7 +23,7 @@ function Up() { [M]::mouse_event(4,0,0,0,0); Start-Sleep -Milliseconds 300 }
 function Click($x, $y) { Move $x $y; Down; Up }
 function Drag($x1, $y1, $x2, $y2) { Move $x1 $y1; Down; for ($k = 1; $k -le 10; $k++) { [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(($x1 + ($x2 - $x1) * $k / 10), ($y1 + ($y2 - $y1) * $k / 10)); Start-Sleep -Milliseconds 40 }; Up }
 # L'image du runner ouvre parfois des boîtes de dialogue système (fichier d'échange) qui volent les clics.
-function Clean() { Get-Process | Where-Object { $_.MainWindowTitle -and $_.ProcessName -notmatch '^(explorer|stick-it|pwsh|powershell)$' } | ForEach-Object { Write-Host "Fermeture : $($_.ProcessName) - $($_.MainWindowTitle)"; Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }; Start-Sleep 1 }
+function Clean() { Get-Process | Where-Object { $_.MainWindowTitle -match '^(System Properties|Performance Options)$' } | ForEach-Object { Write-Host "Fermeture : $($_.ProcessName) - $($_.MainWindowTitle)"; Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }; Start-Sleep 1 }
 function Keys($k) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 300 }
 
 $r = [ordered]@{ screen = "$($scr.Width)x$($scr.Height)"; os = [System.Environment]::OSVersion.VersionString; cpus = [Environment]::ProcessorCount; exe_bytes = (Get-Item $Exe).Length }
