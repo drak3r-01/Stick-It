@@ -68,11 +68,11 @@ function Shot($name) {
   $bmp.Save("$Out\$name.png", [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
 }
 function MoveTo($x, $y) { [M]::mouse_event(0x8001, [int]($x * 65535 / ($scr.Width - 1)), [int]($y * 65535 / ($scr.Height - 1)), 0, 0) }
-function Move($x, $y) { MoveTo $x $y; Start-Sleep -Milliseconds 300 }
+function Point($x, $y) { MoveTo $x $y; Start-Sleep -Milliseconds 300 }
 function Down() { [M]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 60 }
 function Up() { [M]::mouse_event(4,0,0,0,0); Start-Sleep -Milliseconds 300 }
-function Click($x, $y) { Move $x $y; Down; Up }
-function Drag($x1, $y1, $x2, $y2) { Move $x1 $y1; Down; for ($k = 1; $k -le 10; $k++) { MoveTo ($x1 + ($x2 - $x1) * $k / 10) ($y1 + ($y2 - $y1) * $k / 10); Start-Sleep -Milliseconds 40 }; Up }
+function Click($x, $y) { Point $x $y; Down; Up }
+function Drag($x1, $y1, $x2, $y2) { Point $x1 $y1; Down; for ($k = 1; $k -le 10; $k++) { MoveTo ($x1 + ($x2 - $x1) * $k / 10) ($y1 + ($y2 - $y1) * $k / 10); Start-Sleep -Milliseconds 40 }; Up }
 # L'image du runner ouvre parfois des boîtes de dialogue système (fichier d'échange) qui volent les clics.
 function Clean() { $t = [M]::CloseDialogs(); if ($t) { Write-Host "Fermeture : $t"; Start-Sleep 1 } }
 function Fg($step) { Write-Host "$step : sous le curseur = $([M]::Probe([System.Windows.Forms.Cursor]::Position.X, [System.Windows.Forms.Cursor]::Position.Y)), stick-it pid $($p.Id)"; $id = 0; [void][M]::GetWindowThreadProcessId([M]::GetForegroundWindow(), [ref]$id); Write-Host "$step : premier plan = $((Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName) ($id)" }
@@ -84,7 +84,7 @@ Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
 Copy-Item -Recurse bench\demo $dir
 $env:STICKIT_DIR = $dir
 Clean; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
-Move 900 700
+Point 900 700
 $env:STICKIT_PROFILE = "1"
 $p = Start-Process $Exe -PassThru -RedirectStandardError "$Out\trace.txt"
 Start-Sleep 5
@@ -102,7 +102,7 @@ $r.modules_total = $mods.Count
 $r.gpu_modules = @($mods | Where-Object { $_ -match "d3d|dxgi|opengl|vulkan|dcomp|d2d|nvapi|amdxc|igd|wgl|webview" })
 
 # Survol du bandeau : boutons et infobulle.
-Clean; Move 294 57; Fg "survol"; Start-Sleep -Milliseconds 900; Shot "2-survol"
+Clean; Point 294 57; Fg "survol"; Start-Sleep -Milliseconds 900; Shot "2-survol"
 # Édition : clic dans le texte, fin de ligne, saisie avec markdown.
 Write-Host "Ordre Z :"; Write-Host ([M]::ZOrder(200, 237))
 Clean; Click 200 237; Fg "clic"; Keys "{END} bio et **frais**"; Shot "3-edition"
@@ -112,7 +112,7 @@ Keys "^b"; Shot "5-gras"
 # Menu « ... » (menu natif Windows).
 Clean; Click 323 57; Start-Sleep -Milliseconds 600; Shot "6-menu"; Keys "{ESC}"
 # Clic droit : menu contextuel natif.
-Clean; Click 200 300; Move 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Shot "7-clic-droit"; Keys "{ESC}"
+Clean; Click 200 300; Point 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Shot "7-clic-droit"; Keys "{ESC}"
 # Seconde instance : réveille la première, qui affiche le gestionnaire.
 Start-Process $Exe; Start-Sleep 3; Shot "8-gestionnaire"
 $p.Refresh(); $r.working_set_after_mb = [math]::Round($p.WorkingSet64 / 1MB, 1); $r.peak_working_set_mb = [math]::Round($p.PeakWorkingSet64 / 1MB, 1)

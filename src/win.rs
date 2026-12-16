@@ -11,7 +11,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetWindowLongPtrW, HWND_BOTTOM, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SetWindowLongPtrW, SetWindowPos, WINDOWPOS, WM_WINDOWPOSCHANGING, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, WINDOWPOS, WM_STYLECHANGING, WM_WINDOWPOSCHANGING, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -31,6 +31,8 @@ pub fn style_note(win: &winit::window::Window, border: [u8; 3], pinned: bool) {
     win.set_border_color(Some(Color::from_rgb(border[0], border[1], border[2])));
     let Some(h) = hwnd(win) else { return };
     unsafe {
+        // winit réécrit le style étendu à chaque changement d'attribut : on le corrige au passage.
+        let _ = SetWindowSubclass(h, Some(tool_style), 2, 0);
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
         SetWindowLongPtrW(h, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize));
         let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -53,6 +55,16 @@ pub fn set_desktop(win: &winit::window::Window, on: bool) {
         } else {
             let _ = RemoveWindowSubclass(h, Some(keep_bottom), 1);
         }
+    }
+}
+
+unsafe extern "system" fn tool_style(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    unsafe {
+        if msg == WM_STYLECHANGING && wp.0 as i32 == GWL_EXSTYLE.0 {
+            let s = &mut *(lp.0 as *mut STYLESTRUCT);
+            s.styleNew = (s.styleNew | WS_EX_TOOLWINDOW.0) & !WS_EX_APPWINDOW.0;
+        }
+        DefSubclassProc(h, msg, wp, lp)
     }
 }
 
