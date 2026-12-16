@@ -39,6 +39,7 @@ impl Note {
     }
 
     fn parse(id: String, raw: &str) -> Self {
+        let raw = &raw.replace("\r\n", "\n"); // fichiers édités avec le Bloc-notes
         let mut n = Note::new("", PALETTE[0], None);
         n.id = id;
         n.dirty = None;
@@ -121,6 +122,12 @@ pub fn set_notes_dir(p: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn crlf() {
+        let n = Note::parse("x".into(), "---\r\ncolor: #FFC9DB\r\nsize: 300,200\r\n---\r\nsalut\r\nbis");
+        assert_eq!((n.color, n.text.as_str()), ([0xFF, 0xC9, 0xDB], "salut\nbis"));
+    }
+
     #[test]
     fn roundtrip() {
         let mut n = Note::new("# Salut\n**gras**\n---\nfin", [1, 2, 3], Some([10.0, 20.0]));

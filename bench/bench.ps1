@@ -29,6 +29,7 @@ foreach ($a in $apps) {
   Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
   Copy-Item -Recurse bench\demo $dir
   $env:STICKIT_DIR = $dir
+  Get-Process | Where-Object { $_.MainWindowTitle -eq 'System Properties' } | Stop-Process -Force -ErrorAction SilentlyContinue
   (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
   Move 900 600
   $sw = [Diagnostics.Stopwatch]::StartNew()
