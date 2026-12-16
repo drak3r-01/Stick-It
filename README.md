@@ -5,7 +5,7 @@
 Post-it de bureau pour Windows, avec markdown en direct. Interface **Slint** en rendu logiciel (aucun GPU), éditeur de texte écrit sur mesure, un seul `.exe`. Le processus dort tant qu'on ne fait rien : le curseur arrête de clignoter après quelques secondes, plus aucun réveil.
 
 ## Notes
-- **Une fenêtre par note** : coins arrondis, ombre et liseré de Windows 11, absente de la barre des tâches et d'Alt+Tab, posée **sur le bureau** (sous les autres fenêtres). « Toujours au premier plan » dans le menu ⋯.
+- **Une fenêtre par note** : coins arrondis, ombre et liseré de Windows 11, absente de la barre des tâches et d'Alt+Tab, posée **sur le bureau** (sous les autres fenêtres). « Garder au premier plan » dans le menu ⋯ (un point de couleur le signale dans le bandeau).
 - **Bandeau discret** : les boutons (liste de tâches, format, nouvelle note, ⋯, fermer) n'apparaissent qu'au survol ou quand la note est active, avec infobulles et raccourcis.
 - **Markdown en direct** façon Obsidian : les marqueurs sont masqués, visibles seulement sur les lignes en cours d'édition. `# titres`, `**gras**`, `*italique*`, `++souligné++`, `~~barré~~`, `==surligné==`, `` `code` ``, blocs ```` ``` ````, listes à puces, numérotées et imbriquées, `- [ ]` cases à cocher (clic pour cocher), `>` citations, `---`, liens `[texte](url)` et adresses nues (clic pour ouvrir).
 - **Barre de format contextuelle** au-dessus de la sélection, menus natifs (clic droit, « Aa », ⋯).

@@ -319,7 +319,7 @@ export component NoteWindow inherits Window {
                 MenuItem { title: "Plus petit" + (root.native-menus ? "\u{9}Ctrl+-" : ""); activated => { root.command("smaller"); } }
                 MenuItem { title: "Taille par défaut"; activated => { root.command("default-size"); } }
             }
-            MenuItem { title: "Toujours au premier plan"; checked: root.pinned; activated => { root.command("toggle-pin"); } }
+            MenuItem { title: root.pinned ? "Ne plus garder au premier plan" : "Garder au premier plan"; activated => { root.command("toggle-pin"); } }
             MenuSeparator { }
             MenuItem { title: "Nouvelle note" + (root.native-menus ? "\u{9}Ctrl+N" : ""); activated => { root.command("new"); } }
             MenuItem { title: "Toutes les notes…"; activated => { root.command("manager"); } }
