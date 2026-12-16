@@ -29,12 +29,13 @@ foreach ($a in $apps) {
   Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
   Copy-Item -Recurse bench\demo $dir
   $env:STICKIT_DIR = $dir
+  (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
   Move 900 600
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $p = Start-Process $a.exe -PassThru
   while ($p.MainWindowHandle -eq 0 -and $sw.Elapsed.TotalSeconds -lt 15 -and -not $p.HasExited) { Start-Sleep -Milliseconds 50; $p.Refresh() }
   $results[$n] = @{ startup_to_window_ms = [int]$sw.ElapsedMilliseconds; exe_bytes = (Get-Item $a.exe).Length }
-  Start-Sleep 6
+  Start-Sleep 4; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
   Shot "$Out\$n-1-repos.png"
   $p.Refresh()
   $r = $results[$n]
