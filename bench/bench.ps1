@@ -11,6 +11,27 @@ public class M { [DllImport("user32.dll")] public static extern void mouse_event
   [StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; }
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(P p);
   [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, int f);
+  [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+  [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+  // Fenêtres visibles de haut en bas (ordre Z), avec style étendu et réponse à WM_NCHITTEST au point (x, y).
+  public static string ZOrder(int x, int y) {
+    var o = new System.Text.StringBuilder();
+    EnumWindows((h, l) => {
+      if (!IsWindowVisible(h)) return true;
+      R r; GetWindowRect(h, out r);
+      if (r.Rt - r.L < 50) return true;
+      int pid; GetWindowThreadProcessId(h, out pid);
+      var c = new System.Text.StringBuilder(64); GetClassName(h, c, 64);
+      long ex = (long)GetWindowLongPtr(h, -20);
+      bool inside = x >= r.L && x < r.Rt && y >= r.T && y < r.B;
+      string hit = inside ? (" hit=" + (long)SendMessage(h, 0x84, IntPtr.Zero, (IntPtr)((y << 16) | (x & 0xFFFF)))) : "";
+      o.AppendFormat("  {0} pid {1} [{2},{3},{4},{5}] ex=0x{6:X}{7}\n", c, pid, r.L, r.T, r.Rt, r.B, ex, hit);
+      return true;
+    }, IntPtr.Zero);
+    return o.ToString();
+  }
   public static string Probe(int x, int y) {
     var h = GetAncestor(WindowFromPoint(new P { X = x, Y = y }), 2); int pid;
     GetWindowThreadProcessId(h, out pid);
@@ -83,6 +104,7 @@ $r.gpu_modules = @($mods | Where-Object { $_ -match "d3d|dxgi|opengl|vulkan|dcom
 # Survol du bandeau : boutons et infobulle.
 Clean; Move 294 57; Fg "survol"; Start-Sleep -Milliseconds 900; Shot "2-survol"
 # Édition : clic dans le texte, fin de ligne, saisie avec markdown.
+Write-Host "Ordre Z :"; Write-Host ([M]::ZOrder(200, 237))
 Clean; Click 200 237; Fg "clic"; Keys "{END} bio et **frais**"; Shot "3-edition"
 # Sélection à la souris : barre de format contextuelle.
 Clean; Drag 60 145 300 168; Shot "4-selection"
