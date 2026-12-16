@@ -745,7 +745,7 @@ impl NoteView {
                     let (s, e) = (s + (seg.len() - seg.trim_start().len()), e - (seg.len() - seg.trim_end().len()));
                     if s >= e { continue; }
                     if md::wrapped(&l, s, e, m) { d.replace(Pos::new(i, e), Pos::new(i, e + n), "", Kind::Other); d.replace(Pos::new(i, s - n), Pos::new(i, s), "", Kind::Other); }
-                    else { d.replace(Pos::new(i, e), Pos::new(i, e), m, Kind::Other); d.replace(Pos::new(i, s), Pos::new(i, s), m, Kind::Other); }
+                    else { d.replace(Pos::new(i, s), Pos::new(i, e), &enclose(&l[s..e], m), Kind::Other); }
                 }
             });
             let _ = (c0, a0);
@@ -769,9 +769,9 @@ impl NoteView {
                 d.replace(Pos::new(i, s), Pos::new(i, s + n), "", Kind::Other);
                 d.select(Pos::new(i, s), Pos::new(i, e - 2 * n));
             } else {
-                d.replace(Pos::new(i, e), Pos::new(i, e), m, Kind::Other);
-                d.replace(Pos::new(i, s), Pos::new(i, s), m, Kind::Other);
-                d.select(Pos::new(i, s + n), Pos::new(i, e + n));
+                let t = enclose(inner, m);
+                d.replace(Pos::new(i, s), Pos::new(i, e), &t, Kind::Other);
+                d.select(Pos::new(i, s + n), Pos::new(i, s + t.len() - n));
             }
         });
     }
@@ -934,13 +934,11 @@ impl NoteView {
         self.note.pinned = on;
         self.apply_colors();
         self.schedule_save();
+        // Le premier plan passe par la propriété `always-on-top` de la fenêtre Slint (apply_colors).
+        #[cfg(windows)]
         if let Some(ui) = &self.ui {
-            use slint::winit_030::{WinitWindowAccessor, winit::window::WindowLevel};
-            ui.window().with_winit_window(|w| {
-                w.set_window_level(if on { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal });
-                #[cfg(windows)]
-                crate::win::set_desktop(w, !on);
-            });
+            use slint::winit_030::WinitWindowAccessor;
+            ui.window().with_winit_window(|w| crate::win::set_desktop(w, !on));
         }
     }
 }
@@ -952,8 +950,24 @@ impl Doc {
     }
 }
 
+/// Entoure `inner` du marqueur `m`, en retirant les marqueurs identiques qu'il contient
+/// (« a **b** c » mis en gras donne « **a b c** », pas des gras imbriqués).
+fn enclose(inner: &str, m: &str) -> String {
+    let inner = if m.len() >= 2 { inner.replace(m, "") } else { inner.to_string() };
+    format!("{m}{inner}{m}")
+}
+
 /// Traces de diagnostic sur la sortie d'erreur quand STICKIT_PROFILE est défini.
 pub fn profiling() -> bool {
     static P: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *P.get_or_init(|| std::env::var_os("STICKIT_PROFILE").is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn enclose_strips_nested_markers() {
+        assert_eq!(super::enclose("Penser à **tout** vérifier", "**"), "**Penser à tout vérifier**");
+        assert_eq!(super::enclose("a *b*", "*"), "*a *b**");
+    }
 }

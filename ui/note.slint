@@ -36,6 +36,7 @@ component FmtButton inherits Rectangle {
 
 export component NoteWindow inherits Window {
     no-frame: true;
+    always-on-top: root.pinned;
     title: "Stick-It";
     icon: @image-url("../assets/logo/png/icon-64.png");
     default-font-family: "Inter";

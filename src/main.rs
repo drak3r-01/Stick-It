@@ -100,8 +100,15 @@ impl App {
         // Événements winit : activation, déplacement, méthode de saisie (IME).
         {
             let w = w.clone();
+            let styled = std::cell::Cell::new(false);
             ui.window().on_winit_window_event(move |win, ev| {
                 use winit::event::{Ime, WindowEvent as E};
+                if !styled.get() {
+                    if let Some((color, pinned)) = w.upgrade().and_then(|v| v.try_borrow().ok().map(|v| (v.note.color, v.note.pinned))) {
+                        styled.set(true);
+                        win.with_winit_window(|ww| setup_note_window(ww, color, pinned));
+                    }
+                }
                 match ev {
                     E::Focused(f) => {
                         let f = *f;
@@ -129,24 +136,9 @@ impl App {
             });
         }
 
-        let pinned = nv.borrow().note.pinned;
         NOTE_WINDOW.with(|f| f.set(true));
         let _ = ui.show();
         NOTE_WINDOW.with(|f| f.set(false));
-        ui.window().with_winit_window(|ww| {
-            ww.set_ime_allowed(true);
-            if pinned { ww.set_window_level(winit::window::WindowLevel::AlwaysOnTop); }
-            #[cfg(windows)]
-            win::style_note(ww, note::border_of(nv.borrow().note.color), pinned);
-            // Note hors de tout écran (écran débranché) : on la ramène sur l'écran principal.
-            if let (Ok(p), Some(m)) = (ww.outer_position(), ww.primary_monitor()) {
-                let on_screen = ww.available_monitors().any(|m| {
-                    let (mp, ms) = (m.position(), m.size());
-                    p.x + 40 >= mp.x && p.y >= mp.y - 10 && p.x + 40 < mp.x + ms.width as i32 && p.y + 20 < mp.y + ms.height as i32
-                });
-                if !on_screen { ww.set_outer_position(winit::dpi::PhysicalPosition::new(m.position().x + 120, m.position().y + 120)); }
-            }
-        });
         if let Ok(mut v) = nv.try_borrow_mut() {
             v.focused = focus;
             v.refresh(focus);
@@ -414,5 +406,23 @@ fn tray_command(c: &str) {
         "manager" => a.show_manager(),
         "quit" => a.quit(),
         _ => {}
+    }
+}
+
+/// Réglages de la fenêtre native d'une note. Slint ne crée la fenêtre winit qu'une fois la boucle
+/// d'événements lancée : on les applique donc au premier événement winit reçu.
+fn setup_note_window(ww: &winit::window::Window, color: [u8; 3], pinned: bool) {
+    ww.set_ime_allowed(true);
+    #[cfg(windows)]
+    win::style_note(ww, note::border_of(color), pinned);
+    #[cfg(not(windows))]
+    let _ = (color, pinned);
+    // Note hors de tout écran (écran débranché) : on la ramène sur l'écran principal.
+    if let (Ok(p), Some(m)) = (ww.outer_position(), ww.primary_monitor()) {
+        let on_screen = ww.available_monitors().any(|m| {
+            let (mp, ms) = (m.position(), m.size());
+            p.x + 40 >= mp.x && p.y >= mp.y - 10 && p.x + 40 < mp.x + ms.width as i32 && p.y + 20 < mp.y + ms.height as i32
+        });
+        if !on_screen { ww.set_outer_position(winit::dpi::PhysicalPosition::new(m.position().x + 120, m.position().y + 120)); }
     }
 }
