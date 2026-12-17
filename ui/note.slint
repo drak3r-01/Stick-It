@@ -237,7 +237,7 @@ export component NoteWindow inherits Window {
             }
             sb-ta := TouchArea {
                 moved => { if (self.pressed) { root.scroll-to(self.mouse-y / parent.track); } }
-                pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.scroll-to(self.mouse-y / parent.track); } }
+                pointer-event(e) => { if (e.kind == PointerEventKind.down) { fs.focus(); root.scroll-to(self.mouse-y / parent.track); } }
             }
         }
 

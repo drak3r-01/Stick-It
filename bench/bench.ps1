@@ -111,7 +111,7 @@ $r.gpu_modules = @($mods | Where-Object { $_ -match "d3d|dxgi|opengl|vulkan|dcom
 Clean; Point 294 57; Fg "survol"; Start-Sleep -Milliseconds 900; Shot "2-survol"
 # Édition : clic dans le texte, fin de ligne, saisie avec markdown.
 Write-Host "Ordre Z :"; Write-Host ([M]::ZOrder(200, 237))
-Clean; Click 200 237; Fg "clic"; Keys "{END} bio et **frais**"; Shot "3-edition"
+Clean; Click 200 237; Fg "clic"; Shot "3a-clic-gauche"; Keys "{END} bio et **frais**"; Shot "3-edition"
 # Sélection à la souris : barre de format contextuelle.
 Clean; Drag 60 145 300 168; Shot "4-selection"
 Keys "^b"; Shot "5-gras"
@@ -124,28 +124,38 @@ Clean; Click 200 237; Keys "%{UP}"; Shot "7a-alt-haut"
 Clean; DClick 790 137; Start-Sleep -Milliseconds 400; Keys "Mon nom{ENTER}"; Shot "7b-renommer"
 
 # Afficher le bureau (Win+D, geste à trois doigts) : les notes doivent rester visibles, devant le bureau, puis
-# redescendre derrière les fenêtres quand elles reviennent. Un Bloc-notes agrandi sert de fenêtre à réduire.
-$np = Start-Process notepad -PassThru -WindowStyle Maximized; Start-Sleep 3; Clean
-$r.note_under_notepad = -not (NoteVisible 200 237)
-Shot "9a-bloc-notes"
-(New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 3
-$r.note_visible_after_toggledesktop = NoteVisible 200 237
-Write-Host "Ordre Z après ToggleDesktop :"; Write-Host ([M]::ZOrder(200, 237)); Shot "9b-bureau-com"
-(New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 3
-Shot "9c-restaure-com"
-$r.note_hidden_after_restore = -not (NoteVisible 200 237)
-[M]::WinD(); Start-Sleep 3
-$r.note_visible_after_win_d = NoteVisible 200 237
-Write-Host "Ordre Z après Win+D :"; Write-Host ([M]::ZOrder(200, 237)); Shot "9d-bureau-win-d"
-[M]::WinD(); Start-Sleep 3
-Shot "9e-restaure-win-d"
-$r.note_hidden_after_restore_win_d = -not (NoteVisible 200 237)
-Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue
+# redescendre derrière les fenêtres quand elles reviennent. Un Bloc-notes agrandi sert de fenêtre à réduire ;
+# la note « Idées » (non épinglée, 400,80) sert de témoin.
+function TestBureau($tag) {
+  $np = Start-Process notepad -PassThru -WindowStyle Maximized; Start-Sleep 3; Clean
+  $r["${tag}_sous_bloc_notes"] = -not (NoteVisible 550 250)
+  Shot "9a-$tag-bloc-notes"
+  (New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 3
+  $r["${tag}_visible_apres_toggledesktop"] = NoteVisible 550 250
+  Write-Host "Ordre Z après ToggleDesktop ($tag) :"; Write-Host ([M]::ZOrder(550, 250)); Shot "9b-$tag-bureau-com"
+  (New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 3
+  $r["${tag}_cachee_apres_restauration"] = -not (NoteVisible 550 250)
+  Shot "9c-$tag-restaure-com"
+  [M]::WinD(); Start-Sleep 3
+  $r["${tag}_visible_apres_win_d"] = NoteVisible 550 250
+  Write-Host "Ordre Z après Win+D ($tag) :"; Write-Host ([M]::ZOrder(550, 250)); Shot "9d-$tag-bureau-win-d"
+  [M]::WinD(); Start-Sleep 3
+  $r["${tag}_cachee_apres_restauration_win_d"] = -not (NoteVisible 550 250)
+  Shot "9e-$tag-restaure-win-d"
+  Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
+}
+TestBureau "avec"
 
 # Seconde instance : réveille la première, qui affiche le gestionnaire.
 Start-Process $Exe; Start-Sleep 3; Shot "8-gestionnaire"
 $p.Refresh(); $r.working_set_after_mb = [math]::Round($p.WorkingSet64 / 1MB, 1); $r.peak_working_set_mb = [math]::Round($p.PeakWorkingSet64 / 1MB, 1)
 $r.second_instance_exited = (@(Get-Process stick-it -ErrorAction SilentlyContinue).Count -eq 1)
+# Même essai sans la surveillance du bureau (STICKIT_DESKTOP_WATCH=0) : montre ce que la correction change.
+Stop-Process -Id $p.Id -Force; Start-Sleep 2
+$env:STICKIT_DESKTOP_WATCH = "0"
+$p = Start-Process $Exe -PassThru -RedirectStandardError "$Out\trace-sans.txt"; Start-Sleep 5
+TestBureau "sans"
+Remove-Item Env:\STICKIT_DESKTOP_WATCH
 Stop-Process -Id $p.Id -Force
 Get-ChildItem $dir | Out-File "$Out\notes.txt"
 Get-Content (Join-Path $dir "a.md") | Out-File "$Out\a.md"

@@ -104,7 +104,8 @@ unsafe extern "system" fn keep_bottom(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
 /// Surveille le premier plan : quand toutes les fenêtres sont réduites (Win+D, geste à trois doigts), les notes
 /// passent devant le bureau au lieu de rester cachées derrière ; dès qu'une fenêtre revient, elles redescendent.
 fn watch_desktop() {
-    if WATCHING.replace(true) { return; }
+    // STICKIT_DESKTOP_WATCH=0 désactive la surveillance (comparaison dans le banc d'essai).
+    if WATCHING.replace(true) || std::env::var_os("STICKIT_DESKTOP_WATCH").is_some_and(|v| v == "0") { return; }
     unsafe { SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT); }
     refresh_desktop();
 }
