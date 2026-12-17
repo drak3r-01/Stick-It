@@ -1,8 +1,12 @@
 //! Intégration Windows : style des fenêtres de notes, notes « posées sur le bureau »,
 //! instance unique, sélecteur de dossier et ouverture de liens.
 use slint::winit_030::winit;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WPARAM};
+use std::sync::atomic::{AtomicBool, Ordering};
+use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXCLUDED_FROM_PEEK, DwmGetWindowAttribute, DwmSetWindowAttribute};
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
 use windows::Win32::System::Threading::{CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, SetEvent, WaitForSingleObject};
 use windows::Win32::UI::Shell::{
@@ -10,8 +14,10 @@ use windows::Win32::UI::Shell::{
     SetWindowSubclass, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, HWND_BOTTOM, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, WINDOWPOS, WM_STYLECHANGING, WM_WINDOWPOSCHANGING, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    EVENT_SYSTEM_FOREGROUND, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
+    IsIconic, IsWindow, IsWindowVisible, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -23,7 +29,16 @@ fn hwnd(win: &winit::window::Window) -> Option<HWND> {
     }
 }
 
-/// Fenêtre de note : coins arrondis et ombre de Windows 11, absente de la barre des tâches et d'Alt+Tab.
+thread_local! {
+    /// Fenêtres de notes : (poignée, posée sur le bureau ?).
+    static NOTES: RefCell<Vec<(isize, bool)>> = const { RefCell::new(Vec::new()) };
+    static WATCHING: Cell<bool> = const { Cell::new(false) };
+}
+/// Le bureau est affiché (Win+D, geste à trois doigts, bouton « Afficher le bureau ») : les notes passent devant.
+static SHOWING: AtomicBool = AtomicBool::new(false);
+
+/// Fenêtre de note : coins arrondis et ombre de Windows 11, absente de la barre des tâches et d'Alt+Tab,
+/// et qui reste visible quand on affiche le bureau ou qu'on le survole (Aero Peek).
 pub fn style_note(win: &winit::window::Window, border: [u8; 3], pinned: bool) {
     use winit::platform::windows::{Color, CornerPreference, WindowExtWindows};
     win.set_undecorated_shadow(true);
@@ -33,6 +48,11 @@ pub fn style_note(win: &winit::window::Window, border: [u8; 3], pinned: bool) {
     unsafe {
         // winit réécrit le style étendu à chaque changement d'attribut : on le corrige au passage.
         let _ = SetWindowSubclass(h, Some(tool_style), 2, 0);
+        // Ne pas s'estomper en « verre » quand on survole « Afficher le bureau ».
+        let excluded = 1i32;
+        let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &excluded as *const i32 as *const _, 4);
+        NOTES.with(|n| n.borrow_mut().push((h.0 as isize, !pinned)));
+        watch_desktop();
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
         SetWindowLongPtrW(h, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize));
         let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -48,10 +68,12 @@ pub fn set_border(win: &winit::window::Window, border: [u8; 3]) {
 /// Note « posée sur le bureau » : elle reste sous les autres fenêtres, même quand on clique dessus.
 pub fn set_desktop(win: &winit::window::Window, on: bool) {
     let Some(h) = hwnd(win) else { return };
+    NOTES.with(|n| for e in n.borrow_mut().iter_mut().filter(|e| e.0 == h.0 as isize) { e.1 = on; });
     unsafe {
         if on {
             let _ = SetWindowSubclass(h, Some(keep_bottom), 1, 0);
-            let _ = SetWindowPos(h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            let above = if SHOWING.load(Ordering::Relaxed) { HWND_TOPMOST } else { HWND_BOTTOM };
+            let _ = SetWindowPos(h, Some(above), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         } else {
             let _ = RemoveWindowSubclass(h, Some(keep_bottom), 1);
         }
@@ -73,9 +95,72 @@ unsafe extern "system" fn keep_bottom(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
         if msg == WM_WINDOWPOSCHANGING {
             let p = &mut *(lp.0 as *mut WINDOWPOS);
             p.flags &= !SWP_NOZORDER;
-            p.hwndInsertAfter = HWND_BOTTOM;
+            p.hwndInsertAfter = if SHOWING.load(Ordering::Relaxed) { HWND_TOPMOST } else { HWND_BOTTOM };
         }
         DefSubclassProc(h, msg, wp, lp)
+    }
+}
+
+/// Surveille le premier plan : quand toutes les fenêtres sont réduites (Win+D, geste à trois doigts), les notes
+/// passent devant le bureau au lieu de rester cachées derrière ; dès qu'une fenêtre revient, elles redescendent.
+fn watch_desktop() {
+    if WATCHING.replace(true) { return; }
+    unsafe { SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT); }
+    refresh_desktop();
+}
+
+unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+    refresh_desktop();
+    // Les fenêtres se réduisent avec une animation : on revérifie une fois qu'elle est terminée.
+    for ms in [350, 1100] { slint::Timer::single_shot(std::time::Duration::from_millis(ms), refresh_desktop); }
+}
+
+fn refresh_desktop() {
+    let showing = !any_app_window();
+    let before = SHOWING.swap(showing, Ordering::Relaxed);
+    if crate::note::profiling() && before != showing { eprintln!("bureau affiché : {showing}"); }
+    NOTES.with(|n| {
+        n.borrow_mut().retain(|e| unsafe { IsWindow(Some(HWND(e.0 as *mut _))).as_bool() });
+        for &(raw, desktop) in n.borrow().iter() {
+            let h = HWND(raw as *mut _);
+            unsafe {
+                if showing && IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_SHOWNOACTIVATE); }
+                if desktop && (showing || before) {
+                    let above = if showing { HWND_TOPMOST } else { HWND_BOTTOM };
+                    let _ = SetWindowPos(h, Some(above), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+            }
+        }
+    });
+}
+
+/// Reste-t-il une fenêtre d'application visible (de celles qui ont un bouton dans la barre des tâches) ?
+fn any_app_window() -> bool {
+    unsafe extern "system" fn each(h: HWND, found: LPARAM) -> windows::core::BOOL {
+        unsafe {
+            if is_app_window(h) { *(found.0 as *mut bool) = true; return false.into(); }
+        }
+        true.into()
+    }
+    let mut found = false;
+    unsafe { let _ = EnumWindows(Some(each), LPARAM(&mut found as *mut bool as isize)); }
+    found
+}
+
+unsafe fn is_app_window(h: HWND) -> bool {
+    unsafe {
+        if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || GetWindow(h, GW_OWNER).is_ok_and(|o| !o.0.is_null()) { return false; }
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
+        if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 { return false; }
+        // Fenêtres « cachées » du système (applications suspendues, bureaux virtuels).
+        let mut cloaked = 0u32;
+        if DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4).is_ok() && cloaked != 0 { return false; }
+        let mut r = RECT::default();
+        if GetWindowRect(h, &mut r).is_err() || r.right - r.left < 60 || r.bottom - r.top < 40 { return false; }
+        let mut name = [0u16; 64];
+        let n = GetClassNameW(h, &mut name).max(0) as usize;
+        let class = String::from_utf16_lossy(&name[..n]);
+        !matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "XamlExplorerHostIslandWindow" | "Windows.UI.Core.CoreWindow")
     }
 }
 

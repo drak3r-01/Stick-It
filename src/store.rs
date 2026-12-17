@@ -4,6 +4,8 @@ use std::{fs, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
 pub struct Note {
     pub id: String,
     pub text: String,
+    /// Nom donné à la note (vide : le titre est la première ligne du texte).
+    pub title: String,
     pub color: [u8; 3],
     pub pos: Option<[f32; 2]>,
     pub size: [f32; 2],
@@ -20,7 +22,7 @@ pub const PALETTE: [[u8; 3]; 8] = [
 impl Note {
     pub fn new(text: &str, color: [u8; 3], pos: Option<[f32; 2]>) -> Self {
         let ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
-        Note { id: format!("note-{ms}"), text: text.into(), color, pos, size: [300.0, 320.0],
+        Note { id: format!("note-{ms}"), text: text.into(), title: String::new(), color, pos, size: [300.0, 320.0],
                font: 16.0, pinned: false, open: true }
     }
 
@@ -33,19 +35,28 @@ impl Note {
         }).filter(|l| !l.is_empty() && !l.starts_with("``"))
     }
 
+    /// Le nom de la note, sinon sa première ligne.
     pub fn title(&self) -> String {
+        if !self.title.is_empty() { return self.title.clone(); }
         self.plain_lines().next().map_or("Note vide".into(), |l| l.chars().take(60).collect())
     }
 
-    /// Aperçu : la ligne qui suit le titre.
+    /// Aperçu : la ligne qui suit le titre (la première ligne si la note a un nom).
     pub fn preview(&self) -> String {
-        self.plain_lines().nth(1).map_or(String::new(), |l| l.chars().take(80).collect())
+        let skip = usize::from(self.title.is_empty());
+        self.plain_lines().nth(skip).map_or(String::new(), |l| l.chars().take(80).collect())
+    }
+
+    /// Nom saisi par l'utilisateur : sur une seule ligne, sans espaces superflus, 60 caractères au plus.
+    pub fn clean_title(t: &str) -> String {
+        t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect()
     }
 
     fn serialize(&self) -> String {
         let [r, g, b] = self.color;
         let pos = self.pos.map_or(String::new(), |p| format!("pos: {:.0},{:.0}\n", p[0], p[1]));
-        format!("---\ncolor: #{r:02X}{g:02X}{b:02X}\n{pos}size: {:.0},{:.0}\nfont: {}\npinned: {}\nopen: {}\n---\n{}",
+        let title = if self.title.is_empty() { String::new() } else { format!("title: {}\n", self.title) };
+        format!("---\n{title}color: #{r:02X}{g:02X}{b:02X}\n{pos}size: {:.0},{:.0}\nfont: {}\npinned: {}\nopen: {}\n---\n{}",
             self.size[0], self.size[1], self.font, self.pinned, self.open, self.text)
     }
 
@@ -63,6 +74,7 @@ impl Note {
             let v = v.trim();
             let pair = |s: &str| s.split_once(',').and_then(|(a, b)| Some([a.trim().parse().ok()?, b.trim().parse().ok()?]));
             match k.trim() {
+                "title" => n.title = Note::clean_title(v),
                 "color" => if let Some(c) = parse_hex(v) { n.color = c },
                 "pos" => n.pos = pair(v),
                 "size" => if let Some(s) = pair(v) { n.size = s },
@@ -75,13 +87,16 @@ impl Note {
         n
     }
 
+    /// Enregistre tout de suite (attend les écritures en arrière-plan déjà demandées, pour garder l'ordre).
     pub fn save(&mut self, dir: &Path) -> std::io::Result<()> {
-        fs::create_dir_all(dir)?;
-        // Écriture atomique : un arrêt brutal ne laisse jamais une note à moitié écrite.
-        let tmp = dir.join(format!("{}.md.tmp", self.id));
-        fs::write(&tmp, self.serialize())?;
-        fs::rename(&tmp, dir.join(format!("{}.md", self.id)))?;
-        Ok(())
+        flush();
+        write_atomic(dir, &self.id, &self.serialize())
+    }
+
+    /// Enregistre en arrière-plan : le disque (antivirus, partage réseau) ne ralentit jamais la saisie.
+    pub fn save_later(&self, dir: &Path) {
+        let job = Job::Write(dir.to_path_buf(), self.id.clone(), self.serialize());
+        if worker().send(job).is_err() { let _ = write_atomic(dir, &self.id, &self.serialize()); }
     }
 
     /// Déplace la note dans `.corbeille` plutôt que de la détruire.
@@ -95,6 +110,37 @@ impl Note {
     pub fn untrash(&self, dir: &Path) -> std::io::Result<()> {
         fs::rename(dir.join(".corbeille").join(format!("{}.md", self.id)), dir.join(format!("{}.md", self.id)))
     }
+}
+
+/// Écriture atomique : un arrêt brutal ne laisse jamais une note à moitié écrite.
+fn write_atomic(dir: &Path, id: &str, data: &str) -> std::io::Result<()> {
+    fs::create_dir_all(dir)?;
+    let tmp = dir.join(format!("{id}.md.tmp"));
+    fs::write(&tmp, data)?;
+    fs::rename(&tmp, dir.join(format!("{id}.md")))
+}
+
+enum Job { Write(PathBuf, String, String), Flush(std::sync::mpsc::Sender<()>) }
+
+/// Fil d'écriture : traite les demandes dans l'ordre, une note à la fois.
+fn worker() -> &'static std::sync::mpsc::Sender<Job> {
+    static W: std::sync::OnceLock<std::sync::mpsc::Sender<Job>> = std::sync::OnceLock::new();
+    W.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<Job>();
+        std::thread::spawn(move || for job in rx {
+            match job {
+                Job::Write(dir, id, data) => { let _ = write_atomic(&dir, &id, &data); }
+                Job::Flush(done) => { let _ = done.send(()); }
+            }
+        });
+        tx
+    })
+}
+
+/// Attend que les écritures en arrière-plan soient terminées (avant de quitter, déplacer ou supprimer).
+pub fn flush() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    if worker().send(Job::Flush(tx)).is_ok() { let _ = rx.recv(); }
 }
 
 fn parse_hex(s: &str) -> Option<[u8; 3]> {
@@ -157,6 +203,28 @@ mod tests {
         let n = Note::new("# Courses\n\n- [ ] **Pain** frais\n", [0; 3], None);
         assert_eq!((n.title().as_str(), n.preview().as_str()), ("Courses", "Pain frais"));
         assert_eq!(Note::new("", [0; 3], None).title(), "Note vide");
+    }
+
+    #[test]
+    fn custom_title_roundtrip() {
+        let mut n = Note::new("# Courses\nlait", [1, 2, 3], None);
+        n.title = Note::clean_title("  Mon\tnom : spécial \n ");
+        let m = Note::parse("x".into(), &n.serialize());
+        assert_eq!((m.title.as_str(), m.title().as_str(), m.preview().as_str()), ("Mon nom : spécial", "Mon nom : spécial", "Courses"));
+        assert_eq!(Note::parse("x".into(), "---\ncolor: #FFFFFF\n---\nsalut").title, "");
+    }
+
+    #[test]
+    fn background_save_keeps_order() {
+        let dir = std::env::temp_dir().join(format!("stickit-test-{}", std::process::id()));
+        let mut n = Note::new("un", [1, 2, 3], None);
+        n.save_later(&dir);
+        n.text = "deux".into();
+        n.save_later(&dir);
+        n.text = "trois".into();
+        n.save(&dir).unwrap();
+        assert!(fs::read_to_string(dir.join(format!("{}.md", n.id))).unwrap().ends_with("trois"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

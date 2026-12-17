@@ -39,6 +39,9 @@ public class M { [DllImport("user32.dll")] public static extern void mouse_event
     return c + " pid " + pid;
   }
   [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, int flags, int extra);
+  // Win+D : « Afficher le bureau ».
+  public static void WinD() { keybd_event(0x5B, 0, 0, 0); keybd_event(0x44, 0, 0, 0); keybd_event(0x44, 0, 2, 0); keybd_event(0x5B, 0, 2, 0); }
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
@@ -76,6 +79,9 @@ function Drag($x1, $y1, $x2, $y2) { Point $x1 $y1; Down; for ($k = 1; $k -le 10;
 # L'image du runner ouvre parfois des boîtes de dialogue système (fichier d'échange) qui volent les clics.
 function Clean() { $t = [M]::CloseDialogs(); if ($t) { Write-Host "Fermeture : $t"; Start-Sleep 1 } }
 function Fg($step) { Write-Host "$step : sous le curseur = $([M]::Probe([System.Windows.Forms.Cursor]::Position.X, [System.Windows.Forms.Cursor]::Position.Y)), stick-it pid $($p.Id)"; $id = 0; [void][M]::GetWindowThreadProcessId([M]::GetForegroundWindow(), [ref]$id); Write-Host "$step : premier plan = $((Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName) ($id)" }
+function DClick($x, $y) { Point $x $y; Down; [M]::mouse_event(4,0,0,0,0); Start-Sleep -Milliseconds 80; Down; Up }
+# La note est-elle la fenêtre visible sous le point ? (vrai si la fenêtre sous le curseur appartient à Stick-It)
+function NoteVisible($x, $y) { $o = [M]::Probe($x, $y); Write-Host "sous ($x,$y) : $o"; return ($o -like "*pid $($p.Id)") }
 function Keys($k) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 300 }
 
 $r = [ordered]@{ screen = "$($scr.Width)x$($scr.Height)"; os = [System.Environment]::OSVersion.VersionString; cpus = [Environment]::ProcessorCount; exe_bytes = (Get-Item $Exe).Length }
@@ -113,6 +119,29 @@ Keys "^b"; Shot "5-gras"
 Clean; Click 323 57; Start-Sleep -Milliseconds 600; Shot "6-menu"; Keys "{ESC}"
 # Clic droit : menu contextuel natif.
 Clean; Click 200 300; Point 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Shot "7-clic-droit"; Keys "{ESC}"
+# Alt+↑ : déplacement de ligne (comme VS Code) ; double-clic sur le bandeau : renommer la note.
+Clean; Click 200 237; Keys "%{UP}"; Shot "7a-alt-haut"
+Clean; DClick 790 137; Start-Sleep -Milliseconds 400; Keys "Mon nom{ENTER}"; Shot "7b-renommer"
+
+# Afficher le bureau (Win+D, geste à trois doigts) : les notes doivent rester visibles, devant le bureau, puis
+# redescendre derrière les fenêtres quand elles reviennent. Un Bloc-notes agrandi sert de fenêtre à réduire.
+$np = Start-Process notepad -PassThru -WindowStyle Maximized; Start-Sleep 3; Clean
+$r.note_under_notepad = -not (NoteVisible 200 237)
+Shot "9a-bloc-notes"
+(New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 3
+$r.note_visible_after_toggledesktop = NoteVisible 200 237
+Write-Host "Ordre Z après ToggleDesktop :"; Write-Host ([M]::ZOrder(200, 237)); Shot "9b-bureau-com"
+(New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 3
+Shot "9c-restaure-com"
+$r.note_hidden_after_restore = -not (NoteVisible 200 237)
+[M]::WinD(); Start-Sleep 3
+$r.note_visible_after_win_d = NoteVisible 200 237
+Write-Host "Ordre Z après Win+D :"; Write-Host ([M]::ZOrder(200, 237)); Shot "9d-bureau-win-d"
+[M]::WinD(); Start-Sleep 3
+Shot "9e-restaure-win-d"
+$r.note_hidden_after_restore_win_d = -not (NoteVisible 200 237)
+Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue
+
 # Seconde instance : réveille la première, qui affiche le gestionnaire.
 Start-Process $Exe; Start-Sleep 3; Shot "8-gestionnaire"
 $p.Refresh(); $r.working_set_after_mb = [math]::Round($p.WorkingSet64 / 1MB, 1); $r.peak_working_set_mb = [math]::Round($p.PeakWorkingSet64 / 1MB, 1)

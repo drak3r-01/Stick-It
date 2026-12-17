@@ -87,6 +87,20 @@ impl App {
         cb!(w, on_hot_clicked, |i| run(w, |v| v.hot_clicked(i as usize)));
         cb!(w, on_command, |c| run(w, |v| v.command(&c)));
         cb!(w, on_geometry_changed, | | { with(w, |v| v.geometry_changed()); });
+        {
+            let w = w.clone();
+            ui.on_rename_finished(move |commit, name| {
+                // Slint désactive la méthode de saisie quand le champ de nom perd le focus : on la rétablit pour le texte.
+                let w = w.clone();
+                Timer::single_shot(Duration::ZERO, move || {
+                    with(&w, |v| {
+                        if commit { v.rename(&name); } else if let Some(ui) = &v.ui { ui.invoke_focus_text(); }
+                        if let Some(ui) = &v.ui { ui.window().with_winit_window(|ww| ww.set_ime_allowed(true)); }
+                    });
+                    app().refresh_manager();
+                });
+            });
+        }
 
         // Alt+F4 : comme le bouton « Fermer » (différé, la fenêtre ne peut pas être détruite pendant son propre rappel).
         {
@@ -109,7 +123,16 @@ impl App {
                         win.with_winit_window(|ww| setup_note_window(ww, color, pinned));
                     }
                 }
+                let renaming = w.upgrade().and_then(|v| v.try_borrow().ok().and_then(|v| v.ui.as_ref().map(|u| u.get_renaming()))).unwrap_or(false);
                 match ev {
+                    // La fenêtre est créée par Slint après `show()`, parfois sur un écran d'échelle différente : on redessine
+                    // le texte à la bonne échelle dès que la taille réelle est connue.
+                    E::Resized(_) | E::ScaleFactorChanged { .. } => {
+                        let w = w.clone();
+                        Timer::single_shot(Duration::ZERO, move || { with(&w, |v| v.sync_scale()); });
+                    }
+                    // Pendant la modification du nom, la méthode de saisie sert au champ de nom (Slint) et non à l'éditeur.
+                    E::Ime(_) if renaming => {}
                     E::Focused(f) => {
                         let f = *f;
                         if f { win.with_winit_window(|ww| ww.set_ime_allowed(true)); }
@@ -242,8 +265,8 @@ impl App {
         let items: Vec<NoteItem> = self.notes.borrow().iter().filter_map(|n| {
             let n = n.try_borrow().ok()?;
             let text = if n.ui.is_some() { n.doc.text() } else { n.note.text.clone() };
-            let probe = store::Note { text, ..store::Note::new("", n.note.color, None) };
-            (q.is_empty() || probe.text.to_lowercase().contains(&q)).then(|| NoteItem {
+            let probe = store::Note { text, title: n.note.title.clone(), ..store::Note::new("", n.note.color, None) };
+            (q.is_empty() || probe.text.to_lowercase().contains(&q) || probe.title.to_lowercase().contains(&q)).then(|| NoteItem {
                 id: n.note.id.as_str().into(),
                 title: probe.title().into(),
                 preview: probe.preview().into(),

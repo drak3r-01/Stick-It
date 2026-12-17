@@ -2,6 +2,7 @@
 //! Toute modification passe par `replace`, qui enregistre de quoi l'annuler.
 //! Les déplacements « visuels » (lignes affichées, haut/bas) sont faits par la vue, qui connaît la mise en page.
 use std::time::{Duration, Instant};
+use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Hash)]
 pub struct Pos { pub line: usize, pub col: usize }
@@ -195,17 +196,46 @@ impl Doc {
 
     // --- Déplacements logiques ---
 
+    /// Caractère précédent, au sens de l'utilisateur : un emoji (même formé de plusieurs caractères) ou une lettre
+    /// accentuée décomposée comptent pour un seul.
     pub fn prev_char(&self, p: Pos) -> Pos {
         if p.col > 0 {
             let l = &self.lines[p.line];
-            Pos::new(p.line, l[..p.col].char_indices().next_back().map_or(0, |(i, _)| i))
+            Pos::new(p.line, l[..p.col].grapheme_indices(true).next_back().map_or(0, |(i, _)| i))
         } else if p.line > 0 { Pos::new(p.line - 1, self.lines[p.line - 1].len()) } else { p }
     }
 
     pub fn next_char(&self, p: Pos) -> Pos {
         let l = &self.lines[p.line];
-        if p.col < l.len() { Pos::new(p.line, p.col + l[p.col..].chars().next().map_or(0, char::len_utf8)) }
+        if p.col < l.len() { Pos::new(p.line, p.col + l[p.col..].graphemes(true).next().map_or(0, str::len)) }
         else if p.line + 1 < self.lines.len() { Pos::new(p.line + 1, 0) } else { p }
+    }
+
+    /// Déplace les lignes `a..=b` d'une ligne vers le haut (`dir < 0`) ou le bas, ou les duplique (`copy`) comme
+    /// Alt+↑/↓ (Alt+Maj+↑/↓) dans VS Code. La sélection suit. Renvoie faux s'il n'y a rien à faire.
+    pub fn move_lines(&mut self, a: usize, b: usize, dir: i32, copy: bool) -> bool {
+        let (n, last) = (self.lines.len(), b);
+        if !copy && (dir < 0 && a == 0 || dir > 0 && last + 1 >= n) { return false; }
+        let (anchor, caret) = (self.anchor, self.caret);
+        let block = self.lines[a..=b].join("\n");
+        let mv = |p: Pos, d: i64| Pos::new((p.line as i64 + d) as usize, p.col);
+        let end_b = Pos::new(b, self.lines[b].len());
+        self.group(|d| {
+            if copy {
+                // Le double est inséré au-dessus (le curseur y reste) ou au-dessous (le curseur descend).
+                if dir < 0 { d.replace(Pos::new(a, 0), Pos::new(a, 0), &format!("{block}\n"), Kind::Other); }
+                else { d.replace(end_b, end_b, &format!("\n{block}"), Kind::Other); }
+            } else if dir < 0 {
+                let above = d.lines[a - 1].clone();
+                d.replace(Pos::new(a - 1, 0), end_b, &format!("{block}\n{above}"), Kind::Other);
+            } else {
+                let below = d.lines[b + 1].clone();
+                d.replace(Pos::new(a, 0), Pos::new(b + 1, d.lines[b + 1].len()), &format!("{below}\n{block}"), Kind::Other);
+            }
+        });
+        let shift = if copy { if dir < 0 { 0 } else { (b - a + 1) as i64 } } else { dir.signum() as i64 };
+        self.select(mv(anchor, shift), mv(caret, shift));
+        true
     }
 
     /// Début du mot suivant (convention Windows : Ctrl+→).
@@ -293,6 +323,37 @@ mod tests {
         assert_eq!(d.next_word(Pos::new(0, 15)), Pos::new(1, 0));
         assert_eq!(d.prev_word(Pos::new(0, 7)), Pos::new(0, 2));
         assert_eq!(d.clamp(Pos::new(0, 1)), Pos::new(0, 0));
+    }
+
+    #[test]
+    fn grapheme_moves() {
+        // Teinte de peau, drapeau, famille et lettre décomposée : un seul « caractère » chacun.
+        let d = Doc::new("a👍🏽🇫🇷👨\u{200D}👩\u{200D}👧e\u{301}b");
+        let mut p = Pos::new(0, 0);
+        let mut cols = vec![];
+        for _ in 0..6 { p = d.next_char(p); cols.push(p.col); }
+        assert_eq!(cols, [1, 9, 17, 35, 38, 39]);
+        assert_eq!(d.prev_char(Pos::new(0, 17)), Pos::new(0, 9));
+        assert_eq!(d.prev_char(Pos::new(0, 38)), Pos::new(0, 35));
+    }
+
+    #[test]
+    fn move_lines_like_vscode() {
+        let mut d = Doc::new("a\nb\nc\nd");
+        d.select(Pos::new(1, 1), Pos::new(2, 0));
+        assert!(d.move_lines(1, 2, -1, false));
+        assert_eq!(d.text(), "b\nc\na\nd");
+        assert_eq!(d.sel(), (Pos::new(0, 1), Pos::new(1, 0)));
+        assert!(!d.move_lines(0, 1, -1, false));
+        assert!(d.move_lines(0, 1, 1, false));
+        assert_eq!(d.text(), "a\nb\nc\nd");
+        assert!(d.undo());
+        assert_eq!(d.text(), "b\nc\na\nd");
+        assert!(d.move_lines(3, 3, 1, false) == false);
+        d.set_caret(Pos::new(3, 1), false);
+        assert!(d.move_lines(3, 3, -1, true));
+        assert_eq!(d.text(), "b\nc\na\nd\nd");
+        assert_eq!(d.caret, Pos::new(3, 1));
     }
 
     #[test]
