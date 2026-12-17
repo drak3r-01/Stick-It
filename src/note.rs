@@ -11,6 +11,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
+/// Hauteur du bandeau (pixels logiques) ; en pixels physiques elle est arrondie, voir `refresh_inner`.
+const HEADER: f32 = 34.0;
 /// Marges du texte (pixels logiques).
 const PAD_X: f32 = 16.0;
 const PAD_TOP: f32 = 8.0;
@@ -49,6 +51,9 @@ pub struct NoteView {
     hots: Vec<HotKind>,
     hots_model: Rc<VecModel<Hot>>,
     sel_bar: bool,
+    /// Dernière zone de saisie communiquée à la méthode de saisie (IME) : on ne la renvoie que si elle change.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    ime_area: (i32, i32, u32),
     blink: Timer,
     blinks: u32,
     save_timer: Timer,
@@ -117,7 +122,7 @@ impl NoteView {
             note, ui: None, doc, me: me.clone(), cache: HashMap::new(), cache_key: 0, lines: vec![], tops: vec![], total: 0.0, theme,
             sf: 1.0, w: 0, h: 0, scroll: 0.0, focused: false, goal_x: None, upstream: false, drag: None, drag_at: (0.0, 0.0),
             clicks: (Instant::now() - Duration::from_secs(5), 0.0, 0.0, 0), raster_key: 0, hots: vec![],
-            hots_model: Rc::new(VecModel::default()), sel_bar: false, blink: Timer::default(), blinks: 0,
+            hots_model: Rc::new(VecModel::default()), sel_bar: false, ime_area: (0, 0, 0), blink: Timer::default(), blinks: 0,
             save_timer: Timer::default(), scroll_timer: Timer::default(), autoscroll: Timer::default(), saved_rev: 0,
         }))
     }
@@ -135,6 +140,7 @@ impl NoteView {
         ui.set_accent(color(accent_of(c)));
         ui.set_dark_paper(dark(c));
         ui.set_pinned(self.note.pinned);
+        ui.set_title_text(self.note.title.as_str().into());
         ui.set_palette_index(store::PALETTE.iter().position(|p| *p == c).map_or(-1, |i| i as i32));
     }
 
@@ -153,7 +159,10 @@ impl NoteView {
         self.sf = win.scale_factor();
         let sf = self.sf;
         let size = win.size();
-        let header = (ui.get_header_h() * sf).round();
+        // Le bandeau fait un nombre entier de pixels physiques : sans cela, à 125 % ou 175 % d'échelle, l'image du texte
+        // tombe sur une demi-pixel, Slint l'étire d'un pixel et les lettres paraissent crénelées.
+        let header = (HEADER * sf).round();
+        ui.set_header_h(header / sf);
         self.w = size.width.max(1);
         self.h = (size.height as f32 - header).max(1.0) as u32;
         let (pad_x, pad_top, pad_bot) = ((PAD_X * sf).round(), (PAD_TOP * sf).round(), (PAD_BOTTOM * sf).round());
@@ -181,7 +190,7 @@ impl NoteView {
             let key = hash(&(l, code.map(|c| (c.fence, c.first, c.last)), reveal, reveal_prefix, i == 0));
             let lay = new_cache.get(&key).cloned().or_else(|| self.cache.remove(&key)).unwrap_or_else(|| {
                 let m = md::parse(l, code, reveal, reveal_prefix);
-                Rc::new(text::layout(&fonts, l, &m, &self.theme, width, i == 0))
+                Rc::new(text::layout(&mut fonts, l, &m, &self.theme, width, i == 0))
             });
             new_cache.insert(key, lay.clone());
             tops.push(y);
@@ -264,20 +273,24 @@ impl NoteView {
         ui.set_at_top(self.scroll < 0.5);
         ui.set_empty(self.doc.lines.len() == 1 && self.doc.lines[0].is_empty());
         ui.set_text_px(self.theme.px / sf);
-        if self.sel_bar && self.doc.has_sel() {
-            let (s, _) = self.doc.sel();
-            let (x, y, _) = self.pos_px(s, false);
-            let (bx, _, _) = self.pos_px(self.doc.sel().1, true);
-            let mid = if self.doc.sel().0.line == self.doc.sel().1.line { (x + bx) / 2.0 } else { x };
+        if self.sel_bar {
+            // Au-dessus de la sélection, ou du curseur quand rien n'est sélectionné.
+            let (s, e) = self.doc.sel();
+            let (x, y, _) = if self.doc.has_sel() { self.pos_px(s, false) } else { self.caret_px() };
+            let mid = if self.doc.has_sel() && s.line == e.line { (x + self.pos_px(e, true).0) / 2.0 } else { x };
             ui.set_sel_bar_x((mid + pad_x) / sf);
             ui.set_sel_bar_y((y - self.scroll) / sf + ui.get_header_h());
         }
-        ui.set_sel_bar(self.sel_bar && self.doc.has_sel());
+        ui.set_sel_bar(self.sel_bar);
         #[cfg(windows)]
         {
+            // Chaque envoi coûte un aller-retour avec le service de saisie de Windows : seulement si la zone a bougé.
             use slint::winit_030::WinitWindowAccessor;
-            let (x, y) = ((cx + pad_x) as i32, (cy - self.scroll + header) as i32);
-            win.with_winit_window(|w| w.set_ime_cursor_area(slint::winit_030::winit::dpi::PhysicalPosition::new(x, y), slint::winit_030::winit::dpi::PhysicalSize::new(2, ch as u32)));
+            let area = ((cx + pad_x) as i32, (cy - self.scroll + header) as i32, ch as u32);
+            if self.focused && area != self.ime_area {
+                self.ime_area = area;
+                win.with_winit_window(|w| w.set_ime_cursor_area(slint::winit_030::winit::dpi::PhysicalPosition::new(area.0, area.1), slint::winit_030::winit::dpi::PhysicalSize::new(2, area.2)));
+            }
         }
     }
 
@@ -324,7 +337,7 @@ impl NoteView {
     pub fn schedule_save(&mut self) {
         let w = self.me();
         self.save_timer.start(TimerMode::SingleShot, Duration::from_millis(600), move || {
-            with(&w, |v| v.save());
+            with(&w, |v| v.save_later());
             app().refresh_manager();
         });
     }
@@ -334,6 +347,16 @@ impl NoteView {
         if let Some(ui) = &self.ui { ui.set_text_value(self.note.text.as_str().into()); }
         self.saved_rev = self.doc.rev;
         let _ = self.note.save(&app().dir.borrow());
+    }
+
+    /// Enregistrement après une pause de frappe : le fichier est écrit par un fil d'arrière-plan.
+    fn save_later(&mut self) {
+        if self.doc.rev != self.saved_rev {
+            self.note.text = self.doc.text();
+            self.saved_rev = self.doc.rev;
+            if let Some(ui) = &self.ui { ui.set_text_value(self.note.text.as_str().into()); }
+        }
+        self.note.save_later(&app().dir.borrow());
     }
 
     fn after_edit(&mut self, rev: u64) {
@@ -429,7 +452,8 @@ impl NoteView {
             _ => {
                 self.drag = None;
                 self.autoscroll.stop();
-                if self.doc.has_sel() { self.sel_bar = true; self.refresh(false); }
+                // Un clic gauche affiche la barre de format, à la sélection ou au curseur (le clic droit ouvre le menu natif).
+                if !right { self.sel_bar = true; self.refresh(false); }
                 None
             }
         }
@@ -523,7 +547,12 @@ impl NoteView {
         let shortcut = ctrl && !alt;
         let low = text.to_lowercase();
 
-        if k(Key::LeftArrow) || k(Key::RightArrow) {
+        if alt && !ctrl && (k(Key::UpArrow) || k(Key::DownArrow)) {
+            // Comme VS Code : Alt+↑/↓ déplace les lignes, Alt+Maj+↑/↓ les duplique.
+            let (a, b) = self.doc.sel();
+            let last = if b.line > a.line && b.col == 0 { b.line - 1 } else { b.line };
+            if !self.doc.move_lines(a.line, last, if k(Key::UpArrow) { -1 } else { 1 }, shift) { return (true, None); }
+        } else if k(Key::LeftArrow) || k(Key::RightArrow) {
             let left = k(Key::LeftArrow);
             if self.doc.has_sel() && !shift {
                 let (a, b) = self.doc.sel();
@@ -928,6 +957,26 @@ impl NoteView {
         self.goal_x = None;
         self.after_key(rev);
         None
+    }
+
+    /// Nouveau nom de la note (vide : on revient à la première ligne comme titre).
+    pub fn rename(&mut self, name: &str) {
+        let name = store::Note::clean_title(name);
+        if name != self.note.title {
+            self.note.title = name;
+            self.apply_colors();
+            self.schedule_save();
+        }
+        if let Some(ui) = &self.ui { ui.invoke_focus_text(); }
+    }
+
+    /// La taille en pixels ou l'échelle de l'écran a changé sans que la taille logique change (note ouverte sur un écran
+    /// à 150 %, déplacée d'un écran à l'autre) : le texte doit être redessiné à la bonne échelle, sans quoi l'image
+    /// est étirée et paraît crénelée.
+    pub fn sync_scale(&mut self) {
+        let Some(ui) = &self.ui else { return };
+        let (sf, size) = (ui.window().scale_factor(), ui.window().size());
+        if sf != self.sf || size.width != self.w { self.refresh(false); }
     }
 
     pub fn set_pinned(&mut self, on: bool) {

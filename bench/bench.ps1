@@ -39,6 +39,9 @@ public class M { [DllImport("user32.dll")] public static extern void mouse_event
     return c + " pid " + pid;
   }
   [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, int flags, int extra);
+  // Win+D : « Afficher le bureau ».
+  public static void WinD() { keybd_event(0x5B, 0, 0, 0); keybd_event(0x44, 0, 0, 0); keybd_event(0x44, 0, 2, 0); keybd_event(0x5B, 0, 2, 0); }
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
@@ -76,6 +79,9 @@ function Drag($x1, $y1, $x2, $y2) { Point $x1 $y1; Down; for ($k = 1; $k -le 10;
 # L'image du runner ouvre parfois des boîtes de dialogue système (fichier d'échange) qui volent les clics.
 function Clean() { $t = [M]::CloseDialogs(); if ($t) { Write-Host "Fermeture : $t"; Start-Sleep 1 } }
 function Fg($step) { Write-Host "$step : sous le curseur = $([M]::Probe([System.Windows.Forms.Cursor]::Position.X, [System.Windows.Forms.Cursor]::Position.Y)), stick-it pid $($p.Id)"; $id = 0; [void][M]::GetWindowThreadProcessId([M]::GetForegroundWindow(), [ref]$id); Write-Host "$step : premier plan = $((Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName) ($id)" }
+function DClick($x, $y) { Point $x $y; Down; [M]::mouse_event(4,0,0,0,0); Start-Sleep -Milliseconds 80; Down; Up }
+# La note est-elle la fenêtre visible sous le point ? (vrai si la fenêtre sous le curseur appartient à Stick-It)
+function NoteVisible($x, $y) { $o = [M]::Probe($x, $y); Write-Host "sous ($x,$y) : $o"; return ($o -like "*pid $($p.Id)") }
 function Keys($k) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 300 }
 
 $r = [ordered]@{ screen = "$($scr.Width)x$($scr.Height)"; os = [System.Environment]::OSVersion.VersionString; cpus = [Environment]::ProcessorCount; exe_bytes = (Get-Item $Exe).Length }
@@ -105,7 +111,7 @@ $r.gpu_modules = @($mods | Where-Object { $_ -match "d3d|dxgi|opengl|vulkan|dcom
 Clean; Point 294 57; Fg "survol"; Start-Sleep -Milliseconds 900; Shot "2-survol"
 # Édition : clic dans le texte, fin de ligne, saisie avec markdown.
 Write-Host "Ordre Z :"; Write-Host ([M]::ZOrder(200, 237))
-Clean; Click 200 237; Fg "clic"; Keys "{END} bio et **frais**"; Shot "3-edition"
+Clean; Click 200 237; Fg "clic"; Shot "3a-clic-gauche"; Keys "{END} bio et **frais**"; Shot "3-edition"
 # Sélection à la souris : barre de format contextuelle.
 Clean; Drag 60 145 300 168; Shot "4-selection"
 Keys "^b"; Shot "5-gras"
@@ -113,10 +119,43 @@ Keys "^b"; Shot "5-gras"
 Clean; Click 323 57; Start-Sleep -Milliseconds 600; Shot "6-menu"; Keys "{ESC}"
 # Clic droit : menu contextuel natif.
 Clean; Click 200 300; Point 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Shot "7-clic-droit"; Keys "{ESC}"
+# Alt+↑ : déplacement de ligne (comme VS Code) ; double-clic sur le bandeau : renommer la note.
+Clean; Click 200 237; Keys "%{UP}"; Shot "7a-alt-haut"
+Clean; DClick 790 137; Start-Sleep -Milliseconds 400; Keys "Mon nom{ENTER}"; Shot "7b-renommer"
+
+# Afficher le bureau (Win+D, geste à trois doigts) : les notes doivent rester visibles, devant le bureau, puis
+# redescendre derrière les fenêtres quand elles reviennent. Un Bloc-notes agrandi sert de fenêtre à réduire ;
+# la note « Idées » (non épinglée, 400,80) sert de témoin.
+function TestBureau($tag) {
+  $np = Start-Process notepad -PassThru -WindowStyle Maximized; Start-Sleep 3; Clean
+  $r["${tag}_sous_bloc_notes"] = -not (NoteVisible 550 250)
+  Shot "9a-$tag-bloc-notes"
+  (New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 3
+  $r["${tag}_visible_apres_toggledesktop"] = NoteVisible 550 250
+  Write-Host "Ordre Z après ToggleDesktop ($tag) :"; Write-Host ([M]::ZOrder(550, 250)); Shot "9b-$tag-bureau-com"
+  (New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 3
+  $r["${tag}_cachee_apres_restauration"] = -not (NoteVisible 550 250)
+  Shot "9c-$tag-restaure-com"
+  [M]::WinD(); Start-Sleep 3
+  $r["${tag}_visible_apres_win_d"] = NoteVisible 550 250
+  Write-Host "Ordre Z après Win+D ($tag) :"; Write-Host ([M]::ZOrder(550, 250)); Shot "9d-$tag-bureau-win-d"
+  [M]::WinD(); Start-Sleep 3
+  $r["${tag}_cachee_apres_restauration_win_d"] = -not (NoteVisible 550 250)
+  Shot "9e-$tag-restaure-win-d"
+  Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
+}
+TestBureau "avec"
+
 # Seconde instance : réveille la première, qui affiche le gestionnaire.
 Start-Process $Exe; Start-Sleep 3; Shot "8-gestionnaire"
 $p.Refresh(); $r.working_set_after_mb = [math]::Round($p.WorkingSet64 / 1MB, 1); $r.peak_working_set_mb = [math]::Round($p.PeakWorkingSet64 / 1MB, 1)
 $r.second_instance_exited = (@(Get-Process stick-it -ErrorAction SilentlyContinue).Count -eq 1)
+# Même essai sans la surveillance du bureau (STICKIT_DESKTOP_WATCH=0) : montre ce que la correction change.
+Stop-Process -Id $p.Id -Force; Start-Sleep 2
+$env:STICKIT_DESKTOP_WATCH = "0"
+$p = Start-Process $Exe -PassThru -RedirectStandardError "$Out\trace-sans.txt"; Start-Sleep 5
+TestBureau "sans"
+Remove-Item Env:\STICKIT_DESKTOP_WATCH
 Stop-Process -Id $p.Id -Force
 Get-ChildItem $dir | Out-File "$Out\notes.txt"
 Get-Content (Join-Path $dir "a.md") | Out-File "$Out\a.md"
