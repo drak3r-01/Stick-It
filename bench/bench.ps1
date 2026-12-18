@@ -38,6 +38,11 @@ public class M { [DllImport("user32.dll")] public static extern void mouse_event
     var c = new System.Text.StringBuilder(64); GetClassName(h, c, 64);
     return c + " pid " + pid;
   }
+  // Rectangle de la fenêtre de plus haut niveau visible au point (x, y).
+  public static string TopAt(int x, int y) {
+    var h = GetAncestor(WindowFromPoint(new P { X = x, Y = y }), 2); R r; GetWindowRect(h, out r);
+    return r.L + "," + r.T + "," + r.Rt + "," + r.B;
+  }
   [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
   [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, int flags, int extra);
   // Win+D : « Afficher le bureau ».
@@ -142,6 +147,17 @@ Clean; Point 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60;
 # Alt+↑ : déplacement de ligne (comme VS Code) ; double-clic sur le bandeau : renommer la note.
 Clean; Click 200 237; Keys "%{UP}"; Shot "7a-alt-haut"
 Clean; DClick 790 137; Start-Sleep -Milliseconds 400; Keys "Mon nom{ENTER}"; Shot "7b-renommer"
+
+# Ordre des notes : la note active doit passer devant les autres notes. « Emojis » (400,400) est remontée sur « Idées » (400,80).
+Clean; Drag 470 417 470 300; Start-Sleep -Milliseconds 500
+$r.z_depart = [M]::TopAt(550, 350)
+Clean; Click 550 95; Start-Sleep -Milliseconds 500; Shot "7c-ordre-idees"
+$r.z_apres_clic_idees = [M]::TopAt(550, 350)
+$r.z_idees_devant = ($r.z_apres_clic_idees -like "400,80,*")
+Clean; Click 470 300; Start-Sleep -Milliseconds 500; Shot "7d-ordre-emojis"
+$r.z_apres_clic_emojis = [M]::TopAt(550, 350)
+$r.z_emojis_devant = -not ($r.z_apres_clic_emojis -like "400,80,*")
+Clean; Drag 470 300 470 417; Start-Sleep -Milliseconds 500
 
 # Afficher le bureau (Win+D, geste à trois doigts) : les notes doivent rester visibles, devant le bureau, puis
 # redescendre derrière les fenêtres quand elles reviennent. Un Bloc-notes agrandi sert de fenêtre à réduire ;

@@ -16,7 +16,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, EVENT_SYSTEM_FOREGROUND, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
     IsIconic, IsWindow, IsWindowVisible, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
+    STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_ACTIVATE, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
     WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR, w};
@@ -128,7 +128,17 @@ unsafe extern "system" fn keep_bottom(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
             p.flags &= !SWP_NOZORDER;
             p.hwndInsertAfter = if SHOWING.load(Ordering::Relaxed) { HWND_TOPMOST } else { HWND_BOTTOM };
         }
-        DefSubclassProc(h, msg, wp, lp)
+        let r = DefSubclassProc(h, msg, wp, lp);
+        // Toutes les notes restent sous les fenêtres d'application, mais la note active passe devant les autres notes :
+        // on renvoie les autres tout au fond, la note active reste juste au-dessus d'elles.
+        if msg == WM_ACTIVATE && (wp.0 & 0xFFFF) != 0 && !SHOWING.load(Ordering::Relaxed) {
+            NOTES.with(|n| for &(raw, desktop) in n.borrow().iter() {
+                if desktop && raw != h.0 as isize {
+                    let _ = SetWindowPos(HWND(raw as *mut _), Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+            });
+        }
+        r
     }
 }
 
