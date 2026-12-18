@@ -111,7 +111,7 @@ $r.gpu_modules = @($mods | Where-Object { $_ -match "d3d|dxgi|opengl|vulkan|dcom
 Clean; Point 294 57; Fg "survol"; Start-Sleep -Milliseconds 900; Shot "2-survol"
 # Édition : clic dans le texte, fin de ligne, saisie avec markdown.
 Write-Host "Ordre Z :"; Write-Host ([M]::ZOrder(200, 237))
-Clean; Click 200 237; Fg "clic"; Shot "3a-clic-gauche"; Keys "{END} bio et **frais**"; Shot "3-edition"
+Clean; Click 200 237; Fg "clic"; Keys "{END} bio et **frais**"; Shot "3-edition"
 # Sélection à la souris : barre de format contextuelle.
 Clean; Drag 60 145 300 168; Shot "4-selection"
 Keys "^b"; Shot "5-gras"

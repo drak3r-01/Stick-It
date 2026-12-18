@@ -452,8 +452,7 @@ impl NoteView {
             _ => {
                 self.drag = None;
                 self.autoscroll.stop();
-                // Un clic gauche affiche la barre de format, à la sélection ou au curseur (le clic droit ouvre le menu natif).
-                if !right { self.sel_bar = true; self.refresh(false); }
+                if self.doc.has_sel() { self.sel_bar = true; self.refresh(false); }
                 None
             }
         }

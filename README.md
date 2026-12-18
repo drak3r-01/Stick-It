@@ -9,7 +9,7 @@ Post-it de bureau pour Windows, avec markdown en direct. Interface **Slint** en 
 - **Nom de la note** : double-clic sur le bandeau, F2 ou ⋯ › Renommer. Il s'affiche en haut de la note et dans la fenêtre « Notes » ; sans nom, le titre est la première ligne.
 - **Bandeau discret** : les boutons (liste de tâches, format, nouvelle note, ⋯, fermer) n'apparaissent qu'au survol ou quand la note est active, avec infobulles et raccourcis.
 - **Markdown en direct** façon Obsidian : les marqueurs sont masqués, visibles seulement sur les lignes en cours d'édition. `# titres`, `**gras**`, `*italique*`, `++souligné++`, `~~barré~~`, `==surligné==`, `` `code` ``, blocs ```` ``` ````, listes à puces, numérotées et imbriquées, `- [ ]` cases à cocher (clic pour cocher), `>` citations, `---`, liens `[texte](url)` et adresses nues (clic pour ouvrir).
-- **Barre de format contextuelle** au-dessus de la sélection ou, après un clic gauche, du curseur ; menus natifs (clic droit, « Aa », ⋯).
+- **Barre de format contextuelle** au-dessus de la sélection ; menus natifs (clic droit, « Aa », ⋯).
 - **Emojis en couleur** (Twemoji) : séquences, drapeaux et teintes de peau comptent pour un seul caractère (curseur, suppression, sélection). Les autres symboles et les écritures asiatiques passent par les polices de Windows.
 - **Couleurs** : jaune, rose, bleu, vert, lavande, pêche, gris, graphite. Le curseur, la sélection et les cases prennent la teinte de la note.
 

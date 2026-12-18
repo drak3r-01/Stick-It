@@ -341,7 +341,7 @@ fn main() {
             #[cfg(windows)]
             {
                 use winit::platform::windows::WindowAttributesExtWindows;
-                attrs.with_skip_taskbar(true)
+                attrs.with_skip_taskbar(true).with_owner_window(win::owner())
             }
             #[cfg(not(windows))]
             attrs

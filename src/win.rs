@@ -14,10 +14,10 @@ use windows::Win32::UI::Shell::{
     SetWindowSubclass, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_SYSTEM_FOREGROUND, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
+    CreateWindowExW, EVENT_SYSTEM_FOREGROUND, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
     IsIconic, IsWindow, IsWindowVisible, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -34,6 +34,21 @@ thread_local! {
     static NOTES: RefCell<Vec<(isize, bool)>> = const { RefCell::new(Vec::new()) };
     static WATCHING: Cell<bool> = const { Cell::new(false) };
 }
+/// Propriétaire invisible de toutes les notes : une fenêtre possédée n'a jamais de bouton dans la barre des tâches
+/// ni d'entrée dans Alt+Tab, quoi que fasse le shell. Posé au fond pour que les notes (au-dessus de lui) restent sous les applications.
+pub fn owner() -> isize {
+    thread_local! { static OWNER: Cell<isize> = const { Cell::new(0) }; }
+    OWNER.with(|o| {
+        if o.get() == 0 {
+            if let Ok(h) = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), w!("Stick-It"), WS_POPUP, 0, 0, 0, 0, None, None, None, None) } {
+                let _ = unsafe { SetWindowPos(h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+                o.set(h.0 as isize);
+            }
+        }
+        o.get()
+    })
+}
+
 /// Le bureau est affiché (Win+D, geste à trois doigts, bouton « Afficher le bureau ») : les notes passent devant.
 static SHOWING: AtomicBool = AtomicBool::new(false);
 
