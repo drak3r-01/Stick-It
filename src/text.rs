@@ -65,7 +65,7 @@ impl Fonts {
         false
     }
 
-    /// Image Twemoji de l'amas de caractères `g`, si c'est un emoji (les emojis peuvent former des séquences :
+    /// Image Noto de l'amas de caractères `g`, si c'est un emoji (les emojis peuvent former des séquences :
     /// drapeaux, familles, teintes de peau). Un symbole que les polices savent dessiner (☀ ♥ ✔) reste du texte,
     /// sauf s'il est suivi du sélecteur d'emoji (U+FE0F) ou qu'il s'affiche en emoji par défaut (✅ ⭐).
     fn emoji(&mut self, g: &str) -> Option<&'static [u8]> {
@@ -125,13 +125,34 @@ fn emoji_presentation(c: char) -> bool {
         | 0x2728 | 0x274C | 0x274E | 0x2753..=0x2755 | 0x2757 | 0x2795..=0x2797 | 0x27B0 | 0x27BF | 0x2B1B..=0x2B1C | 0x2B50 | 0x2B55)
 }
 
-fn lookup_emoji(g: &str) -> Option<&'static [u8]> {
-    use twemoji_assets::png::PngTwemojiAsset as A;
-    let bare: String = g.chars().filter(|c| *c != '\u{FE0F}').collect();
-    let a = A::from_emoji(g).or_else(|| A::from_emoji(&bare)).or_else(|| A::from_emoji(&format!("{bare}\u{FE0F}")))?;
-    let bytes: &'static [u8] = a;
-    Some(bytes)
+/// Emojis Noto Color Emoji (2D, Unicode 18) embarqués : fichier produit par `tools/pack_emoji.py`.
+static EMOJI_PACK: &[u8] = include_bytes!("../assets/emoji/noto-emoji.bin");
+
+/// Clé de l'emoji dans le fichier : points de code en hexadécimal, sans U+FE0F, séparés par « - ».
+fn emoji_key(g: &str) -> String {
+    let parts: Vec<String> = g.chars().filter(|c| *c != '\u{FE0F}').map(|c| format!("{:x}", c as u32)).collect();
+    parts.join("-")
 }
+
+fn emoji_index() -> &'static HashMap<&'static str, &'static [u8]> {
+    static INDEX: std::sync::OnceLock<HashMap<&'static str, &'static [u8]>> = std::sync::OnceLock::new();
+    INDEX.get_or_init(|| {
+        let d = EMOJI_PACK;
+        let u32_at = |p: usize| u32::from_le_bytes(d[p..p + 4].try_into().unwrap()) as usize;
+        let (n, mut p) = (u32_at(4), 8);
+        let mut m = HashMap::with_capacity(n);
+        for _ in 0..n {
+            let l = d[p] as usize;
+            let k = std::str::from_utf8(&d[p + 1..p + 1 + l]).unwrap();
+            let (off, len) = (u32_at(p + 1 + l), u32_at(p + 5 + l));
+            m.insert(k, &d[off..off + len]);
+            p += 9 + l;
+        }
+        m
+    })
+}
+
+fn lookup_emoji(g: &str) -> Option<&'static [u8]> { emoji_index().get(emoji_key(g).as_str()).copied() }
 
 /// Décode un PNG et le redimensionne en moyennant les pixels (RGBA prémultiplié) sur un carré de `side` pixels.
 fn decode_png(data: &[u8], side: usize) -> Option<Pic> {
@@ -638,6 +659,20 @@ mod tests {
         for g in ["a", "é", "©", "→", "1", "#"] { assert!(f.emoji(g).is_none(), "{g:?}"); }
         let smile = f.emoji("😀").unwrap();
         assert!(f.pic(smile, 20).is_some_and(|p| p.px.chunks(4).any(|c| c[3] == 255)));
+    }
+
+    #[test]
+    fn every_packed_emoji_is_recognized() {
+        let mut f = Fonts::load();
+        let keys: Vec<&str> = emoji_index().keys().copied().collect();
+        assert!(keys.len() > 3900);
+        for k in keys {
+            let g: String = k.split('-').map(|h| char::from_u32(u32::from_str_radix(h, 16).unwrap()).unwrap()).collect();
+            // Saisi tel quel, ou avec U+FE0F après le premier caractère (symboles à présentation texte par défaut).
+            let c0 = g.chars().next().unwrap();
+            let fe: String = std::iter::once(c0).chain(['\u{FE0F}']).chain(g.chars().skip(1)).collect();
+            assert!(f.emoji(&g).is_some() || f.emoji(&fe).is_some(), "{k}");
+        }
     }
 
     #[test]

@@ -1,8 +1,9 @@
 // Point d'entrée de l'interface : fenêtres des notes, gestionnaire et icône de notification.
 import { NoteWindow, Hot } from "note.slint";
 import { Manager, NoteItem } from "manager.slint";
+import { MenuWindow } from "menu.slint";
 
-export { NoteWindow, Hot, Manager, NoteItem }
+export { NoteWindow, Hot, Manager, NoteItem, MenuWindow }
 
 export component Tray inherits SystemTrayIcon {
     icon: @image-url("../assets/logo/png/icon-32.png");

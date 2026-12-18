@@ -27,6 +27,9 @@ pub struct App {
     pub fonts: Rc<RefCell<text::Fonts>>,
     manager: Manager,
     manager_model: Rc<VecModel<NoteItem>>,
+    /// Menu du clic droit (une seule fenêtre, réutilisée) et la note qu'il vise.
+    menu: MenuWindow,
+    menu_target: RefCell<std::rc::Weak<RefCell<NoteView>>>,
     trashed: RefCell<Option<store::Note>>,
     toast_timer: Timer,
     cascade: Cell<u32>,
@@ -70,7 +73,6 @@ impl App {
             v.apply_colors();
             ui.set_text_value(v.note.text.as_str().into());
             ui.set_hots(v.hots_model());
-            ui.set_native_menus(cfg!(windows));
             ui.window().set_size(slint::LogicalSize::new(v.note.size[0], v.note.size[1]));
             if let Some(p) = v.note.pos { ui.window().set_position(slint::LogicalPosition::new(p[0], p[1])); }
         }
@@ -167,6 +169,64 @@ impl App {
             v.refresh(focus);
         }
         if focus { ui.invoke_focus_text(); }
+    }
+
+    /// Ouvre le menu du clic droit à (x, y), en pixels logiques de la fenêtre de la note.
+    fn open_menu(&self, nv: &Rc<RefCell<NoteView>>, x: f32, y: f32) {
+        let Some(nui) = nv.borrow().ui() else { return };
+        let m = &self.menu;
+        *self.menu_target.borrow_mut() = Rc::downgrade(nv);
+        m.set_palette_index(nui.get_palette_index());
+        m.set_can_undo(nui.get_can_undo());
+        m.set_can_redo(nui.get_can_redo());
+        m.set_pinned(nui.get_pinned());
+        let (w, h) = (240.0, m.get_content_h());
+        m.window().set_size(slint::LogicalSize::new(w, h));
+        // Position à l'écran, ramenée dans l'écran de la note.
+        let sf = nui.window().scale_factor();
+        let p = nui.window().position();
+        let (mw, mh) = ((w * sf).round() as i32, (h * sf).round() as i32);
+        let (mut ox, mut oy) = (p.x + (x * sf) as i32, p.y + (y * sf) as i32);
+        if let Some((sx, sy, sw, sh)) = nui.window().with_winit_window(|ww| ww.current_monitor().map(|mon| (mon.position().x, mon.position().y, mon.size().width as i32, mon.size().height as i32))).flatten() {
+            ox = ox.min(sx + sw - mw).max(sx);
+            oy = oy.min(sy + sh - mh).max(sy);
+        }
+        m.window().set_position(slint::PhysicalPosition::new(ox, oy));
+        // Le menu se ferme dès qu'il perd le focus (clic ailleurs, Alt+Tab).
+        let seen = Cell::new(false);
+        m.window().on_winit_window_event(move |win, ev| {
+            use winit::event::WindowEvent as E;
+            match ev {
+                E::Focused(true) => {
+                    seen.set(true);
+                    #[cfg(windows)]
+                    win.with_winit_window(win::style_popup);
+                }
+                E::Focused(false) if seen.get() => { Timer::single_shot(Duration::ZERO, || app().close_menu()); }
+                _ => {}
+            }
+            let _ = win;
+            EventResult::Propagate
+        });
+        NOTE_WINDOW.with(|f| f.set(true));
+        let _ = m.show();
+        NOTE_WINDOW.with(|f| f.set(false));
+        m.window().with_winit_window(|ww| ww.focus_window());
+        m.invoke_focus_menu();
+    }
+
+    fn close_menu(&self) { let _ = self.menu.hide(); }
+
+    /// Commande choisie dans le menu : on le ferme, on rend le focus à la note, puis on l'exécute.
+    fn menu_command(&self, c: slint::SharedString) {
+        self.close_menu();
+        let w = self.menu_target.borrow().clone();
+        Timer::single_shot(Duration::ZERO, move || {
+            let Some(nv) = w.upgrade() else { return };
+            let Some(ui) = nv.borrow().ui() else { return };
+            ui.window().with_winit_window(|ww| ww.focus_window());
+            if c == "rename" { ui.invoke_start_rename(); } else { run(&w, |v| v.command(&c)); }
+        });
     }
 
     pub fn new_note(&self, near: Option<&Rc<RefCell<NoteView>>>) {
@@ -316,9 +376,11 @@ fn act_on(w: &std::rc::Weak<RefCell<NoteView>>, act: Act) {
     let a = app();
     let ui = nv.borrow().ui();
     match act {
-        Act::Context(x, y) => if let Some(ui) = ui { ui.invoke_show_context_menu(x, y) },
-        Act::FormatMenu => if let Some(ui) = ui { ui.invoke_show_format_menu() },
-        Act::MoreMenu => if let Some(ui) = ui { ui.invoke_show_more_menu() },
+        Act::Context(x, y) => if let Some(ui) = ui { a.open_menu(&nv, x, y + ui.get_header_h()) },
+        Act::FormatMenu | Act::MoreMenu => if let Some(ui) = ui {
+            let w = ui.window().size().to_logical(ui.window().scale_factor()).width;
+            a.open_menu(&nv, w - if matches!(act, Act::FormatMenu) { 150.0 } else { 90.0 }, ui.get_header_h() - 2.0)
+        },
         Act::New => a.new_note(Some(&nv)),
         Act::Close => a.close_note(&nv),
         Act::Trash => a.trash(&nv),
@@ -341,7 +403,7 @@ fn main() {
             #[cfg(windows)]
             {
                 use winit::platform::windows::WindowAttributesExtWindows;
-                attrs.with_skip_taskbar(true)
+                attrs.with_skip_taskbar(true).with_owner_window(win::owner())
             }
             #[cfg(not(windows))]
             attrs
@@ -360,6 +422,8 @@ fn main() {
     loaded.reverse(); // les plus récentes d'abord dans la liste
     let manager = Manager::new().expect("fenêtre principale");
     let manager_model = Rc::new(VecModel::default());
+    let menu = MenuWindow::new().expect("fenêtre du menu");
+    menu.set_swatches(ModelRc::new(VecModel::from(store::PALETTE.iter().map(|c| note::color(*c)).collect::<Vec<_>>())));
     manager.set_notes(ModelRc::from(manager_model.clone()));
     manager.set_can_pick_folder(cfg!(windows));
     let application = Rc::new(App {
@@ -368,6 +432,8 @@ fn main() {
         fonts: Rc::new(RefCell::new(text::Fonts::load())),
         manager,
         manager_model,
+        menu,
+        menu_target: RefCell::new(std::rc::Weak::new()),
         trashed: RefCell::new(None),
         toast_timer: Timer::default(),
         cascade: Cell::new(0),
@@ -380,6 +446,8 @@ fn main() {
     });
     APP.with(|a| *a.borrow_mut() = Some(application.clone()));
 
+    application.menu.on_dismiss(|| app().close_menu());
+    application.menu.on_command(|c| app().menu_command(c));
     let m = &application.manager;
     m.on_new_note(|| app().new_note(None));
     m.on_open_note(|id| { let a = app(); if let Some(nv) = a.find(&id) { a.open_window(&nv, true); a.refresh_manager(); } });

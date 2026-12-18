@@ -1,38 +1,8 @@
 // Fenêtre d'une note : sans cadre (coins arrondis et ombre fournis par Windows 11), bandeau discret,
 // texte dessiné par l'éditeur maison (image) avec curseur, zones cliquables et barre de format contextuelle.
-import { IconButton, Icons, Tip } from "common.slint";
+import { FmtButton, IconButton, Icons, Tip } from "common.slint";
 
 export struct Hot { x: length, y: length, w: length, h: length, kind: int, id: int }
-
-component FmtButton inherits Rectangle {
-    in property <string> label;
-    in property <string> tip;
-    in property <bool> bold; in property <bool> italic; in property <bool> under; in property <bool> strike;
-    in property <bool> mark; in property <bool> mono;
-    in property <string> icon;
-    in property <length> win-w;
-    callback clicked;
-    width: 30px; height: 28px; border-radius: 6px;
-    background: ta.pressed ? #ffffff2e : ta.has-hover ? #ffffff1a : transparent;
-    accessible-role: button; accessible-label: tip;
-    accessible-action-default => { root.clicked(); }
-    if mark: Rectangle { x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px; border-radius: 3px; background: #ffd60a; }
-    if icon != "": Path {
-        x: 7px; y: 6px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-        commands: root.icon; stroke: #f5f5f7; stroke-width: 1.5px; stroke-line-cap: round; fill: transparent;
-    }
-    if label != "": Text {
-        text: label; color: mark ? #1d1d1f : #f5f5f7;
-        font-size: mono ? 11px : 13.5px; font-weight: bold ? 700 : 500; font-italic: italic;
-        font-family: mono ? "JetBrains Mono" : "Inter";
-        horizontal-alignment: center; vertical-alignment: center;
-    }
-    if under: Rectangle { x: 10px; y: 19.5px; width: parent.width - 20px; height: 1.2px; background: #f5f5f7; }
-    if strike: Rectangle { x: 9px; y: 14px; width: parent.width - 18px; height: 1.2px; background: #f5f5f7; }
-    ta := TouchArea { clicked => { root.clicked(); } }
-    Tip { text: root.tip; show: ta.has-hover; dark: true; y: -self.height - 8px;
-          x: max(-root.absolute-position.x + 4px, min((root.width - self.width) / 2, root.win-w - root.absolute-position.x - self.width - 4px)); }
-}
 
 export component NoteWindow inherits Window {
     no-frame: true;
@@ -50,7 +20,6 @@ export component NoteWindow inherits Window {
     in property <color> ink: #1d1d1f;
     in property <color> accent: #b38f00;
     in property <bool> dark-paper: false;
-    in property <bool> native-menus: false;
     // Texte rendu (zone sous le bandeau, en pixels physiques).
     in property <image> page;
     in property <length> caret-x;
@@ -133,43 +102,10 @@ export component NoteWindow inherits Window {
             source: root.page;
             image-rendering: pixelated;
         }
-        menu := ContextMenuArea {
+        // Zone de texte : le clic droit ouvre le menu (fenêtre `MenuWindow`).
+        Rectangle {
             x: 0; y: root.header-h;
             width: root.width; height: root.height - root.header-h;
-            enabled: false;
-            Menu {
-                MenuItem { title: "Annuler" + (root.native-menus ? "\u{9}Ctrl+Z" : ""); enabled: root.can-undo; activated => { root.command("undo"); } }
-                MenuItem { title: "Rétablir" + (root.native-menus ? "\u{9}Ctrl+Y" : ""); enabled: root.can-redo; activated => { root.command("redo"); } }
-                MenuSeparator { }
-                MenuItem { title: "Couper" + (root.native-menus ? "\u{9}Ctrl+X" : ""); enabled: root.has-selection; activated => { root.command("cut"); } }
-                MenuItem { title: "Copier" + (root.native-menus ? "\u{9}Ctrl+C" : ""); enabled: root.has-selection; activated => { root.command("copy"); } }
-                MenuItem { title: "Coller" + (root.native-menus ? "\u{9}Ctrl+V" : ""); activated => { root.command("paste"); } }
-                MenuItem { title: "Tout sélectionner" + (root.native-menus ? "\u{9}Ctrl+A" : ""); activated => { root.command("select-all"); } }
-                MenuSeparator { }
-                Menu {
-                    title: "Format";
-                    MenuItem { title: "Gras" + (root.native-menus ? "\u{9}Ctrl+B" : ""); activated => { root.command("bold"); } }
-                    MenuItem { title: "Italique" + (root.native-menus ? "\u{9}Ctrl+I" : ""); activated => { root.command("italic"); } }
-                    MenuItem { title: "Souligné" + (root.native-menus ? "\u{9}Ctrl+U" : ""); activated => { root.command("underline"); } }
-                    MenuItem { title: "Barré" + (root.native-menus ? "\u{9}Ctrl+Maj+X" : ""); activated => { root.command("strike"); } }
-                    MenuItem { title: "Surligné" + (root.native-menus ? "\u{9}Ctrl+Maj+H" : ""); activated => { root.command("highlight"); } }
-                    MenuItem { title: "Code" + (root.native-menus ? "\u{9}Ctrl+E" : ""); activated => { root.command("code"); } }
-                    MenuItem { title: "Lien" + (root.native-menus ? "\u{9}Ctrl+K" : ""); activated => { root.command("link"); } }
-                }
-                Menu {
-                    title: "Paragraphe";
-                    MenuItem { title: "Titre" + (root.native-menus ? "\u{9}Ctrl+1" : ""); activated => { root.command("h1"); } }
-                    MenuItem { title: "Sous-titre" + (root.native-menus ? "\u{9}Ctrl+2" : ""); activated => { root.command("h2"); } }
-                    MenuItem { title: "Intertitre" + (root.native-menus ? "\u{9}Ctrl+3" : ""); activated => { root.command("h3"); } }
-                    MenuItem { title: "Texte" + (root.native-menus ? "\u{9}Ctrl+0" : ""); activated => { root.command("body"); } }
-                    MenuSeparator { }
-                    MenuItem { title: "Liste de tâches" + (root.native-menus ? "\u{9}Ctrl+Maj+L" : ""); activated => { root.command("task"); } }
-                    MenuItem { title: "Liste à puces" + (root.native-menus ? "\u{9}Ctrl+Maj+8" : ""); activated => { root.command("bullet"); } }
-                    MenuItem { title: "Liste numérotée" + (root.native-menus ? "\u{9}Ctrl+Maj+7" : ""); activated => { root.command("numbered"); } }
-                    MenuItem { title: "Citation" + (root.native-menus ? "\u{9}Ctrl+Maj+." : ""); activated => { root.command("quote"); } }
-                    MenuItem { title: "Bloc de code"; activated => { root.command("codeblock"); } }
-                }
-            }
             text-ta := TouchArea {
                 mouse-cursor: text;
                 pointer-event(e) => {
@@ -328,64 +264,4 @@ export component NoteWindow inherits Window {
             }
         }
     }
-
-    // Menus natifs (Windows) ouverts depuis les boutons du bandeau.
-    fmt-menu := ContextMenuArea {
-        x: 0; y: 0; width: 0; height: 0;
-        enabled: false;
-        Menu {
-            MenuItem { title: "Titre" + (root.native-menus ? "\u{9}Ctrl+1" : ""); activated => { root.command("h1"); } }
-            MenuItem { title: "Sous-titre" + (root.native-menus ? "\u{9}Ctrl+2" : ""); activated => { root.command("h2"); } }
-            MenuItem { title: "Intertitre" + (root.native-menus ? "\u{9}Ctrl+3" : ""); activated => { root.command("h3"); } }
-            MenuItem { title: "Texte" + (root.native-menus ? "\u{9}Ctrl+0" : ""); activated => { root.command("body"); } }
-            MenuSeparator { }
-            MenuItem { title: "Gras" + (root.native-menus ? "\u{9}Ctrl+B" : ""); activated => { root.command("bold"); } }
-            MenuItem { title: "Italique" + (root.native-menus ? "\u{9}Ctrl+I" : ""); activated => { root.command("italic"); } }
-            MenuItem { title: "Souligné" + (root.native-menus ? "\u{9}Ctrl+U" : ""); activated => { root.command("underline"); } }
-            MenuItem { title: "Barré" + (root.native-menus ? "\u{9}Ctrl+Maj+X" : ""); activated => { root.command("strike"); } }
-            MenuItem { title: "Surligné" + (root.native-menus ? "\u{9}Ctrl+Maj+H" : ""); activated => { root.command("highlight"); } }
-            MenuItem { title: "Code" + (root.native-menus ? "\u{9}Ctrl+E" : ""); activated => { root.command("code"); } }
-            MenuItem { title: "Lien" + (root.native-menus ? "\u{9}Ctrl+K" : ""); activated => { root.command("link"); } }
-            MenuSeparator { }
-            MenuItem { title: "Liste de tâches" + (root.native-menus ? "\u{9}Ctrl+Maj+L" : ""); activated => { root.command("task"); } }
-            MenuItem { title: "Liste à puces" + (root.native-menus ? "\u{9}Ctrl+Maj+8" : ""); activated => { root.command("bullet"); } }
-            MenuItem { title: "Liste numérotée" + (root.native-menus ? "\u{9}Ctrl+Maj+7" : ""); activated => { root.command("numbered"); } }
-            MenuItem { title: "Citation" + (root.native-menus ? "\u{9}Ctrl+Maj+." : ""); activated => { root.command("quote"); } }
-            MenuItem { title: "Bloc de code"; activated => { root.command("codeblock"); } }
-        }
-    }
-    more-menu := ContextMenuArea {
-        x: 0; y: 0; width: 0; height: 0;
-        enabled: false;
-        Menu {
-            Menu {
-                title: "Couleur";
-                MenuItem { title: "Jaune"; checked: root.palette-index == 0; activated => { root.command("color:0"); } }
-                MenuItem { title: "Rose"; checked: root.palette-index == 1; activated => { root.command("color:1"); } }
-                MenuItem { title: "Bleu"; checked: root.palette-index == 2; activated => { root.command("color:2"); } }
-                MenuItem { title: "Vert"; checked: root.palette-index == 3; activated => { root.command("color:3"); } }
-                MenuItem { title: "Lavande"; checked: root.palette-index == 4; activated => { root.command("color:4"); } }
-                MenuItem { title: "Pêche"; checked: root.palette-index == 5; activated => { root.command("color:5"); } }
-                MenuItem { title: "Gris"; checked: root.palette-index == 6; activated => { root.command("color:6"); } }
-                MenuItem { title: "Graphite"; checked: root.palette-index == 7; activated => { root.command("color:7"); } }
-            }
-            Menu {
-                title: "Taille du texte";
-                MenuItem { title: "Plus grand" + (root.native-menus ? "\u{9}Ctrl+=" : ""); activated => { root.command("bigger"); } }
-                MenuItem { title: "Plus petit" + (root.native-menus ? "\u{9}Ctrl+-" : ""); activated => { root.command("smaller"); } }
-                MenuItem { title: "Taille par défaut"; activated => { root.command("default-size"); } }
-            }
-            MenuItem { title: "Renommer…" + (root.native-menus ? "\u{9}F2" : ""); activated => { root.start-rename(); } }
-            MenuItem { title: root.pinned ? "Ne plus garder au premier plan" : "Garder au premier plan"; activated => { root.command("toggle-pin"); } }
-            MenuSeparator { }
-            MenuItem { title: "Nouvelle note" + (root.native-menus ? "\u{9}Ctrl+N" : ""); activated => { root.command("new"); } }
-            MenuItem { title: "Toutes les notes…"; activated => { root.command("manager"); } }
-            MenuSeparator { }
-            MenuItem { title: "Fermer la note" + (root.native-menus ? "\u{9}Ctrl+W" : ""); activated => { root.command("close"); } }
-            MenuItem { title: "Placer dans la corbeille"; activated => { root.command("delete"); } }
-        }
-    }
-    public function show-format-menu() { fmt-menu.show({ x: root.width - 150px, y: root.header-h - 2px }); }
-    public function show-more-menu() { more-menu.show({ x: root.width - 90px, y: root.header-h - 2px }); }
-    public function show-context-menu(x: length, y: length) { menu.show({ x: x, y: y }); }
 }

@@ -14,10 +14,10 @@ use windows::Win32::UI::Shell::{
     SetWindowSubclass, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_SYSTEM_FOREGROUND, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
+    CreateWindowExW, EVENT_SYSTEM_FOREGROUND, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
     IsIconic, IsWindow, IsWindowVisible, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -33,7 +33,24 @@ thread_local! {
     /// Fenêtres de notes : (poignée, posée sur le bureau ?).
     static NOTES: RefCell<Vec<(isize, bool)>> = const { RefCell::new(Vec::new()) };
     static WATCHING: Cell<bool> = const { Cell::new(false) };
+    /// Fenêtre du menu du clic droit : doit rester au-dessus des notes quand elles passent devant le bureau.
+    static MENU: Cell<isize> = const { Cell::new(0) };
 }
+/// Propriétaire invisible de toutes les notes : une fenêtre possédée n'a jamais de bouton dans la barre des tâches
+/// ni d'entrée dans Alt+Tab, quoi que fasse le shell. Posé au fond pour que les notes (au-dessus de lui) restent sous les applications.
+pub fn owner() -> isize {
+    thread_local! { static OWNER: Cell<isize> = const { Cell::new(0) }; }
+    OWNER.with(|o| {
+        if o.get() == 0 {
+            if let Ok(h) = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), w!("Stick-It"), WS_POPUP, 0, 0, 0, 0, None, None, None, None) } {
+                let _ = unsafe { SetWindowPos(h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+                o.set(h.0 as isize);
+            }
+        }
+        o.get()
+    })
+}
+
 /// Le bureau est affiché (Win+D, geste à trois doigts, bouton « Afficher le bureau ») : les notes passent devant.
 static SHOWING: AtomicBool = AtomicBool::new(false);
 
@@ -46,18 +63,32 @@ pub fn style_note(win: &winit::window::Window, border: [u8; 3], pinned: bool) {
     win.set_border_color(Some(Color::from_rgb(border[0], border[1], border[2])));
     let Some(h) = hwnd(win) else { return };
     unsafe {
-        // winit réécrit le style étendu à chaque changement d'attribut : on le corrige au passage.
-        let _ = SetWindowSubclass(h, Some(tool_style), 2, 0);
         // Ne pas s'estomper en « verre » quand on survole « Afficher le bureau ».
         let excluded = 1i32;
         let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &excluded as *const i32 as *const _, 4);
         NOTES.with(|n| n.borrow_mut().push((h.0 as isize, !pinned)));
         watch_desktop();
+        tool_window(h);
+    }
+    set_desktop(win, !pinned);
+}
+
+/// Fenêtre d'outil : ni bouton dans la barre des tâches, ni entrée dans Alt+Tab.
+unsafe fn tool_window(h: HWND) {
+    unsafe {
+        let _ = SetWindowSubclass(h, Some(tool_style), 2, 0);
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
         SetWindowLongPtrW(h, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize));
         let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
-    set_desktop(win, !pinned);
+}
+
+/// Menu du clic droit : coins arrondis et ombre de Windows 11, absent de la barre des tâches.
+pub fn style_popup(win: &winit::window::Window) {
+    use winit::platform::windows::{CornerPreference, WindowExtWindows};
+    win.set_undecorated_shadow(true);
+    win.set_corner_preference(CornerPreference::Round);
+    if let Some(h) = hwnd(win) { MENU.with(|m| m.set(h.0 as isize)); unsafe { tool_window(h) } }
 }
 
 pub fn set_border(win: &winit::window::Window, border: [u8; 3]) {
@@ -133,6 +164,8 @@ fn refresh_desktop() {
             }
         }
     });
+    let menu = HWND(MENU.with(|m| m.get()) as *mut _);
+    unsafe { if IsWindow(Some(menu)).as_bool() && IsWindowVisible(menu).as_bool() { let _ = SetWindowPos(menu, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
 }
 
 /// Reste-t-il une fenêtre d'application visible (de celles qui ont un bouton dans la barre des tâches) ?

@@ -9,8 +9,8 @@ Post-it de bureau pour Windows, avec markdown en direct. Interface **Slint** en 
 - **Nom de la note** : double-clic sur le bandeau, F2 ou ⋯ › Renommer. Il s'affiche en haut de la note et dans la fenêtre « Notes » ; sans nom, le titre est la première ligne.
 - **Bandeau discret** : les boutons (liste de tâches, format, nouvelle note, ⋯, fermer) n'apparaissent qu'au survol ou quand la note est active, avec infobulles et raccourcis.
 - **Markdown en direct** façon Obsidian : les marqueurs sont masqués, visibles seulement sur les lignes en cours d'édition. `# titres`, `**gras**`, `*italique*`, `++souligné++`, `~~barré~~`, `==surligné==`, `` `code` ``, blocs ```` ``` ````, listes à puces, numérotées et imbriquées, `- [ ]` cases à cocher (clic pour cocher), `>` citations, `---`, liens `[texte](url)` et adresses nues (clic pour ouvrir).
-- **Barre de format contextuelle** au-dessus de la sélection ou, après un clic gauche, du curseur ; menus natifs (clic droit, « Aa », ⋯).
-- **Emojis en couleur** (Twemoji) : séquences, drapeaux et teintes de peau comptent pour un seul caractère (curseur, suppression, sélection). Les autres symboles et les écritures asiatiques passent par les polices de Windows.
+- **Barre de format contextuelle** au-dessus de la sélection ; menu du clic droit personnalisé (couleur, taille, format, paragraphes, premier plan, nom), ouvert aussi par « Aa » et ⋯.
+- **Emojis en couleur** (Noto Color Emoji 2D, Unicode 18) : séquences, drapeaux et teintes de peau comptent pour un seul caractère (curseur, suppression, sélection). Les autres symboles et les écritures asiatiques passent par les polices de Windows.
 - **Couleurs** : jaune, rose, bleu, vert, lavande, pêche, gris, graphite. Le curseur, la sélection et les cases prennent la teinte de la note.
 
 ## Éditeur
@@ -49,4 +49,4 @@ cargo test                 # moteur markdown, éditeur, stockage (tout OS)
 ```
 Le workflow `bench` (GitHub Actions, Windows) construit, teste, mesure RAM et CPU et capture l'écran à chaque étape. Un tag `v*` publie le zip Windows.
 
-Logo : `assets/logo`. Polices intégrées : Inter et JetBrains Mono (licence OFL). Emojis : [Twemoji](https://github.com/jdecked/twemoji), © Twitter, Inc. et contributeurs, licence CC-BY 4.0 (crate `twemoji-assets`).
+Logo : `assets/logo`. Polices intégrées : Inter et JetBrains Mono (licence OFL). Emojis : [Noto Color Emoji](https://github.com/googlefonts/noto-emoji) 2D, Unicode 18, © Google (licences dans `assets/emoji`), réencodés par `tools/pack_emoji.py`.
