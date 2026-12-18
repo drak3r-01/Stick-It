@@ -15,7 +15,7 @@ use windows::Win32::UI::Shell::{
     SetWindowSubclass, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, EVENT_SYSTEM_FOREGROUND, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
+    CreateWindowExW, EVENT_SYSTEM_FOREGROUND, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOP, HWND_TOPMOST,
     IsIconic, IsWindow, IsWindowVisible, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
     WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
@@ -147,8 +147,9 @@ pub fn raise_among_notes(win: &winit::window::Window) {
 fn raise_note(active: isize) {
     if crate::note::profiling() { eprintln!("note active {active:#x} devant (bureau affiché : {})", SHOWING.load(Ordering::Relaxed)); }
     if SHOWING.load(Ordering::Relaxed) {
-        // Bureau affiché : les notes sont toutes TOPMOST, la note active se place au-dessus des autres.
-        unsafe { let _ = SetWindowPos(HWND(active as *mut _), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+        // Bureau affiché : les notes sont toutes TOPMOST ; HWND_TOP place la note active au sommet de ce groupe
+        // (HWND_TOPMOST ne bougerait pas une fenêtre déjà TOPMOST).
+        unsafe { let _ = SetWindowPos(HWND(active as *mut _), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
         return;
     }
     NOTES.with(|n| for &(raw, desktop) in n.borrow().iter() {
