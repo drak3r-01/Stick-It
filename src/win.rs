@@ -17,7 +17,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, EVENT_SYSTEM_FOREGROUND, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
     IsIconic, IsWindow, IsWindowVisible, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_ACTIVATE, WM_STYLECHANGING, WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING,
+    STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_ACTIVATE, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
     WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR, w};
@@ -126,23 +126,29 @@ unsafe extern "system" fn keep_bottom(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
     unsafe {
         if msg == WM_WINDOWPOSCHANGING {
             let p = &mut *(lp.0 as *mut WINDOWPOS);
+            // Un simple déplacement de la note active (glisser) ne change pas son rang parmi les notes.
+            if p.flags.contains(SWP_NOZORDER) && GetActiveWindow() == h { return DefSubclassProc(h, msg, wp, lp); }
             p.flags &= !SWP_NOZORDER;
             p.hwndInsertAfter = if SHOWING.load(Ordering::Relaxed) { HWND_TOPMOST } else { HWND_BOTTOM };
         }
-        let r = DefSubclassProc(h, msg, wp, lp);
-        // Toutes les notes restent sous les fenêtres d'application, mais la note active passe devant les autres notes :
-        // on renvoie les autres tout au fond, la note active reste juste au-dessus d'elles. À refaire à chaque
-        // déplacement de la note active, car son propre repositionnement (ci-dessus) la remet au fond.
-        let active = if msg == WM_ACTIVATE { (wp.0 & 0xFFFF) != 0 } else { msg == WM_WINDOWPOSCHANGED && GetActiveWindow() == h };
-        if active && !SHOWING.load(Ordering::Relaxed) {
-            NOTES.with(|n| for &(raw, desktop) in n.borrow().iter() {
-                if desktop && raw != h.0 as isize {
-                    let _ = SetWindowPos(HWND(raw as *mut _), Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                }
-            });
+        // Toutes les notes restent sous les fenêtres d'application, mais la note activée passe devant les autres notes.
+        // Windows range la fenêtre activée après ce message : on attend la fin de l'activation, puis on renvoie les
+        // autres notes tout au fond (la note active reste juste au-dessus d'elles).
+        if msg == WM_ACTIVATE && (wp.0 & 0xFFFF) != 0 {
+            let raw = h.0 as isize;
+            slint::Timer::single_shot(std::time::Duration::from_millis(30), move || raise_note(raw));
         }
-        r
+        DefSubclassProc(h, msg, wp, lp)
     }
+}
+
+fn raise_note(active: isize) {
+    if SHOWING.load(Ordering::Relaxed) { return; }
+    NOTES.with(|n| for &(raw, desktop) in n.borrow().iter() {
+        if desktop && raw != active {
+            unsafe { let _ = SetWindowPos(HWND(raw as *mut _), Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+        }
+    });
 }
 
 /// Surveille le premier plan : quand toutes les fenêtres sont réduites (Win+D, geste à trois doigts), les notes
