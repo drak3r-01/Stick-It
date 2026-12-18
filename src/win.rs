@@ -17,7 +17,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, EVENT_SYSTEM_FOREGROUND, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
     IsIconic, IsWindow, IsWindowVisible, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_ACTIVATE, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
+    STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
     WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR, w};
@@ -131,18 +131,21 @@ unsafe extern "system" fn keep_bottom(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
             p.flags &= !SWP_NOZORDER;
             p.hwndInsertAfter = if SHOWING.load(Ordering::Relaxed) { HWND_TOPMOST } else { HWND_BOTTOM };
         }
-        // Toutes les notes restent sous les fenêtres d'application, mais la note activée passe devant les autres notes.
-        // Windows range la fenêtre activée après ce message : on attend la fin de l'activation, puis on renvoie les
-        // autres notes tout au fond (la note active reste juste au-dessus d'elles).
-        if msg == WM_ACTIVATE && (wp.0 & 0xFFFF) != 0 {
-            let raw = h.0 as isize;
-            slint::Timer::single_shot(std::time::Duration::from_millis(30), move || raise_note(raw));
-        }
         DefSubclassProc(h, msg, wp, lp)
     }
 }
 
+/// La note `win` vient de prendre le focus : elle passe devant les autres notes (toutes restent sous les fenêtres
+/// d'application). Windows range la fenêtre activée après le message de focus : on attend la fin de l'activation,
+/// puis on renvoie les autres notes tout au fond, la note active reste juste au-dessus d'elles.
+pub fn raise_among_notes(win: &winit::window::Window) {
+    let Some(h) = hwnd(win) else { return };
+    let raw = h.0 as isize;
+    slint::Timer::single_shot(std::time::Duration::from_millis(30), move || raise_note(raw));
+}
+
 fn raise_note(active: isize) {
+    if crate::note::profiling() { eprintln!("note active {active:#x} devant (bureau affiché : {})", SHOWING.load(Ordering::Relaxed)); }
     if SHOWING.load(Ordering::Relaxed) { return; }
     NOTES.with(|n| for &(raw, desktop) in n.borrow().iter() {
         if desktop && raw != active {

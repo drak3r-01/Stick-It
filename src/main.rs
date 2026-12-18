@@ -166,7 +166,9 @@ impl App {
                     E::Ime(_) if renaming => {}
                     E::Focused(f) => {
                         let f = *f;
-                        if f { win.with_winit_window(|ww| ww.set_ime_allowed(true)); }
+                        if f {
+                            win.with_winit_window(|ww| { ww.set_ime_allowed(true); #[cfg(windows)] win::raise_among_notes(ww); });
+                        }
                         let w = w.clone();
                         // Différé : l'événement peut arriver pendant qu'un rappel de la vue est en cours.
                         Timer::single_shot(Duration::ZERO, move || { with(&w, |v| v.set_focused(f)); });
