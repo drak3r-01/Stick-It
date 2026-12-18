@@ -1,5 +1,6 @@
 // Fenêtre d'une note : sans cadre (coins arrondis et ombre fournis par Windows 11), bandeau discret,
 // texte dessiné par l'éditeur maison (image) avec curseur, zones cliquables et barre de format contextuelle.
+import { Palette } from "std-widgets.slint";
 import { FmtButton, IconButton, Icons, Tip } from "common.slint";
 
 export struct Hot { x: length, y: length, w: length, h: length, kind: int, id: int }
@@ -47,6 +48,10 @@ export component NoteWindow inherits Window {
     in property <string> title-text;
     in-out property <bool> renaming;
     in property <int> palette-index;
+    // Thème de Windows (couleur « Système » des notes).
+    out property <bool> system-dark: Palette.color-scheme == ColorScheme.dark;
+    callback system-dark-changed();
+    changed system-dark => { root.system-dark-changed(); }
     in property <bool> can-undo;
     in property <bool> can-redo;
     in property <length> header-h: 34px;
