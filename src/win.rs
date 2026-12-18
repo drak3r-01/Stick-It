@@ -146,7 +146,11 @@ pub fn raise_among_notes(win: &winit::window::Window) {
 
 fn raise_note(active: isize) {
     if crate::note::profiling() { eprintln!("note active {active:#x} devant (bureau affiché : {})", SHOWING.load(Ordering::Relaxed)); }
-    if SHOWING.load(Ordering::Relaxed) { return; }
+    if SHOWING.load(Ordering::Relaxed) {
+        // Bureau affiché : les notes sont toutes TOPMOST, la note active se place au-dessus des autres.
+        unsafe { let _ = SetWindowPos(HWND(active as *mut _), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+        return;
+    }
     NOTES.with(|n| for &(raw, desktop) in n.borrow().iter() {
         if desktop && raw != active {
             unsafe { let _ = SetWindowPos(HWND(raw as *mut _), Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }

@@ -44,6 +44,18 @@ public class M { [DllImport("user32.dll")] public static extern void mouse_event
     return r.L + "," + r.T + "," + r.Rt + "," + r.B;
   }
   [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+  [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
+  // Déplace et redimensionne la première fenêtre visible d'une classe donnée (le Bloc-notes, hors des notes).
+  public static bool MoveByClass(string cls, int x, int y, int w, int hh) {
+    bool ok = false;
+    EnumWindows((h, l) => {
+      var c = new System.Text.StringBuilder(64); GetClassName(h, c, 64);
+      if (!ok && IsWindowVisible(h) && c.ToString() == cls) { ShowWindow(h, 9); ok = MoveWindow(h, x, y, w, hh, true); }
+      return true;
+    }, IntPtr.Zero);
+    return ok;
+  }
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, int flags, int extra);
   // Win+D : « Afficher le bureau ».
   public static void WinD() { keybd_event(0x5B, 0, 0, 0); keybd_event(0x44, 0, 0, 0); keybd_event(0x44, 0, 2, 0); keybd_event(0x5B, 0, 2, 0); }
@@ -150,16 +162,24 @@ Clean; DClick 790 137; Start-Sleep -Milliseconds 400; Keys "Mon nom{ENTER}"; Sho
 
 # Ordre des notes : la note active doit passer devant les autres notes. « Emojis » (400,400) est remontée sur « Idées »
 # (400,80) : après le déplacement elle est active, donc devant ; un clic sur « Idées » la remet devant, et ainsi de suite.
-Clean; Drag 470 417 470 300; Start-Sleep -Milliseconds 500
-$r.z_apres_deplacement = [M]::TopAt(550, 350)
-$r.z_emojis_devant_apres_deplacement = -not ($r.z_apres_deplacement -like "400,80,*")
-Clean; Click 550 95; Start-Sleep -Milliseconds 500; Shot "7c-ordre-idees"
-$r.z_apres_clic_idees = [M]::TopAt(550, 350)
-$r.z_idees_devant = ($r.z_apres_clic_idees -like "400,80,*")
-Clean; Click 550 500; Start-Sleep -Milliseconds 500; Shot "7d-ordre-emojis"
-$r.z_apres_clic_emojis = [M]::TopAt(550, 350)
-$r.z_emojis_devant = -not ($r.z_apres_clic_emojis -like "400,80,*")
-Clean; Drag 470 300 470 417; Start-Sleep -Milliseconds 500
+# Deux cas : sans fenêtre d'application (bureau affiché, notes au-dessus) et avec un Bloc-notes visible (notes au fond).
+function TestOrdre($tag) {
+  Clean; Drag 470 417 470 300; Start-Sleep -Milliseconds 500
+  $r["z_${tag}_apres_deplacement"] = [M]::TopAt(550, 350)
+  $r["z_${tag}_emojis_devant_apres_deplacement"] = -not ($r["z_${tag}_apres_deplacement"] -like "400,80,*")
+  Clean; Click 550 95; Start-Sleep -Milliseconds 500; Shot "7c-ordre-idees-$tag"
+  $r["z_${tag}_apres_clic_idees"] = [M]::TopAt(550, 350)
+  $r["z_${tag}_idees_devant"] = ($r["z_${tag}_apres_clic_idees"] -like "400,80,*")
+  Clean; Click 550 500; Start-Sleep -Milliseconds 500; Shot "7d-ordre-emojis-$tag"
+  $r["z_${tag}_apres_clic_emojis"] = [M]::TopAt(550, 350)
+  $r["z_${tag}_emojis_devant"] = -not ($r["z_${tag}_apres_clic_emojis"] -like "400,80,*")
+  Clean; Drag 470 300 470 417; Start-Sleep -Milliseconds 500
+}
+TestOrdre "bureau"
+$np = Start-Process notepad -PassThru; Start-Sleep 3
+$r.z_bloc_notes_deplace = [M]::MoveByClass("Notepad", 0, 500, 390, 200); Start-Sleep 2
+TestOrdre "appli"
+Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
 
 # Afficher le bureau (Win+D, geste à trois doigts) : les notes doivent rester visibles, devant le bureau, puis
 # redescendre derrière les fenêtres quand elles reviennent. Un Bloc-notes agrandi sert de fenêtre à réduire ;
