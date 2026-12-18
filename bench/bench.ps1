@@ -115,10 +115,12 @@ Clean; Click 200 237; Fg "clic"; Keys "{END} bio et **frais**"; Shot "3-edition"
 # Sélection à la souris : barre de format contextuelle.
 Clean; Drag 60 145 300 168; Shot "4-selection"
 Keys "^b"; Shot "5-gras"
-# Menu « ... » (menu natif Windows).
+# Menu « ... » (menu personnalisé).
 Clean; Click 323 57; Start-Sleep -Milliseconds 600; Shot "6-menu"; Keys "{ESC}"
-# Clic droit : menu contextuel natif.
-Clean; Click 200 300; Point 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Shot "7-clic-droit"; Keys "{ESC}"
+# Clic droit : menu personnalisé (fenêtre à part) ; il se ferme à un clic ailleurs, puis à Échap.
+Clean; Click 200 300; Point 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Shot "7-clic-droit"
+Click 900 700; Start-Sleep -Milliseconds 700; Shot "7-clic-droit-ferme-clic"
+Clean; Point 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Keys "{ESC}"; Start-Sleep -Milliseconds 500; Shot "7-clic-droit-ferme-echap"
 # Alt+↑ : déplacement de ligne (comme VS Code) ; double-clic sur le bandeau : renommer la note.
 Clean; Click 200 237; Keys "%{UP}"; Shot "7a-alt-haut"
 Clean; DClick 790 137; Start-Sleep -Milliseconds 400; Keys "Mon nom{ENTER}"; Shot "7b-renommer"

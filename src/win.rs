@@ -75,6 +75,13 @@ pub fn style_note(win: &winit::window::Window, border: [u8; 3], pinned: bool) {
     set_desktop(win, !pinned);
 }
 
+/// Menu du clic droit : coins arrondis et ombre de Windows 11.
+pub fn style_popup(win: &winit::window::Window) {
+    use winit::platform::windows::{CornerPreference, WindowExtWindows};
+    win.set_undecorated_shadow(true);
+    win.set_corner_preference(CornerPreference::Round);
+}
+
 pub fn set_border(win: &winit::window::Window, border: [u8; 3]) {
     use winit::platform::windows::{Color, WindowExtWindows};
     win.set_border_color(Some(Color::from_rgb(border[0], border[1], border[2])));

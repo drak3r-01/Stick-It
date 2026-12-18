@@ -77,3 +77,34 @@ export component IconButton inherits Rectangle {
         y: root.tip-above ? -self.height - 6px : root.height + 6px;
     }
 }
+
+// Bouton de la barre de format et du menu (fond sombre).
+export component FmtButton inherits Rectangle {
+    in property <string> label;
+    in property <string> tip;
+    in property <bool> bold; in property <bool> italic; in property <bool> under; in property <bool> strike;
+    in property <bool> mark; in property <bool> mono;
+    in property <string> icon;
+    in property <length> win-w;
+    callback clicked;
+    width: 30px; height: 28px; border-radius: 6px;
+    background: ta.pressed ? #ffffff2e : ta.has-hover ? #ffffff1a : transparent;
+    accessible-role: button; accessible-label: tip;
+    accessible-action-default => { root.clicked(); }
+    if mark: Rectangle { x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px; border-radius: 3px; background: #ffd60a; }
+    if icon != "": Path {
+        x: 7px; y: 6px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+        commands: root.icon; stroke: #f5f5f7; stroke-width: 1.5px; stroke-line-cap: round; fill: transparent;
+    }
+    if label != "": Text {
+        text: label; color: mark ? #1d1d1f : #f5f5f7;
+        font-size: mono ? 11px : 13.5px; font-weight: bold ? 700 : 500; font-italic: italic;
+        font-family: mono ? "JetBrains Mono" : "Inter";
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    if under: Rectangle { x: 10px; y: 19.5px; width: parent.width - 20px; height: 1.2px; background: #f5f5f7; }
+    if strike: Rectangle { x: 9px; y: 14px; width: parent.width - 18px; height: 1.2px; background: #f5f5f7; }
+    ta := TouchArea { clicked => { root.clicked(); } }
+    Tip { text: root.tip; show: ta.has-hover; dark: true; y: -self.height - 8px;
+          x: max(-root.absolute-position.x + 4px, min((root.width - self.width) / 2, root.win-w - root.absolute-position.x - self.width - 4px)); }
+}
