@@ -164,16 +164,16 @@ Clean; DClick 790 137; Start-Sleep -Milliseconds 400; Keys "Mon nom{ENTER}"; Sho
 # (400,80) : après le déplacement elle est active, donc devant ; un clic sur « Idées » la remet devant, et ainsi de suite.
 # Deux cas : sans fenêtre d'application (bureau affiché, notes au-dessus) et avec un Bloc-notes visible (notes au fond).
 function TestOrdre($tag) {
-  Clean; Drag 470 417 470 300; Start-Sleep -Milliseconds 500
+  & Clean; Drag 470 417 470 300; Start-Sleep -Milliseconds 500
   $r["z_${tag}_apres_deplacement"] = [M]::TopAt(550, 350)
   $r["z_${tag}_emojis_devant_apres_deplacement"] = -not ($r["z_${tag}_apres_deplacement"] -like "400,80,*")
-  Clean; Click 550 95; Start-Sleep -Milliseconds 500; Shot "7c-ordre-idees-$tag"
+  & Clean; Click 550 95; Start-Sleep -Milliseconds 500; Shot "7c-ordre-idees-$tag"
   $r["z_${tag}_apres_clic_idees"] = [M]::TopAt(550, 350)
   $r["z_${tag}_idees_devant"] = ($r["z_${tag}_apres_clic_idees"] -like "400,80,*")
-  Clean; Click 550 500; Start-Sleep -Milliseconds 500; Shot "7d-ordre-emojis-$tag"
+  & Clean; Click 550 500; Start-Sleep -Milliseconds 500; Shot "7d-ordre-emojis-$tag"
   $r["z_${tag}_apres_clic_emojis"] = [M]::TopAt(550, 350)
   $r["z_${tag}_emojis_devant"] = -not ($r["z_${tag}_apres_clic_emojis"] -like "400,80,*")
-  Clean; Drag 470 300 470 417; Start-Sleep -Milliseconds 500
+  & Clean; Drag 470 300 470 417; Start-Sleep -Milliseconds 500
 }
 TestOrdre "bureau"
 $np = Start-Process notepad -PassThru; Start-Sleep 3
