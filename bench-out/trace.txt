@@ -1,0 +1,184 @@
+refresh 4.7423ms
+refresh 12µs
+refresh 6.9µs
+refresh 481.9µs
+refresh 6.9µs
+refresh 5µs
+refresh 635.4µs
+refresh 10.1µs
+refresh 8.9µs
+refresh 1.2926ms
+refresh 15.1µs
+refresh 12µs
+bureau affiché : true
+focused true
+refresh 978.9µs
+focused false
+refresh 824.8µs
+focused true
+refresh 655.7µs
+focused false
+refresh 501.7µs
+focused true
+refresh 405.2µs
+focused false
+refresh 335.4µs
+focused true
+refresh 2.7331ms
+pointer 0 160,162 right=false
+refresh 588.3µs
+focused false
+refresh 316.8µs
+focused true
+key "\u{f72b}" ctrl=false shift=false alt=false
+refresh 17.2µs
+key " " ctrl=false shift=false alt=false
+refresh 658.9µs
+key "b" ctrl=false shift=false alt=false
+refresh 603.5µs
+key "i" ctrl=false shift=false alt=false
+refresh 621µs
+key "o" ctrl=false shift=false alt=false
+refresh 594.4µs
+key " " ctrl=false shift=false alt=false
+refresh 641.9µs
+key "e" ctrl=false shift=false alt=false
+refresh 612.9µs
+key "t" ctrl=false shift=false alt=false
+refresh 503.8µs
+key " " ctrl=false shift=false alt=false
+refresh 551.8µs
+key "\u{10}" ctrl=false shift=true alt=false
+key "*" ctrl=false shift=true alt=false
+refresh 595.8µs
+key "\u{10}" ctrl=false shift=true alt=false
+key "*" ctrl=false shift=true alt=false
+refresh 551µs
+key "f" ctrl=false shift=false alt=false
+refresh 549.8µs
+key "r" ctrl=false shift=false alt=false
+refresh 612.1µs
+key "a" ctrl=false shift=false alt=false
+refresh 544.6µs
+key "i" ctrl=false shift=false alt=false
+refresh 563.2µs
+key "s" ctrl=false shift=false alt=false
+refresh 606.8µs
+key "\u{10}" ctrl=false shift=true alt=false
+key "*" ctrl=false shift=true alt=false
+refresh 701.5µs
+key "\u{10}" ctrl=false shift=true alt=false
+key "*" ctrl=false shift=true alt=false
+refresh 674.9µs
+pointer 0 20,70 right=false
+refresh 689.7µs
+pointer 1 44,72 right=false
+refresh 636.3µs
+pointer 1 68,74 right=false
+refresh 667.6µs
+pointer 1 92,77 right=false
+refresh 629.6µs
+pointer 1 116,79 right=false
+refresh 641.9µs
+pointer 1 140,81 right=false
+refresh 837.4µs
+pointer 1 164,84 right=false
+refresh 709µs
+pointer 1 188,86 right=false
+refresh 18.5µs
+pointer 1 212,88 right=false
+refresh 18µs
+pointer 1 236,90 right=false
+refresh 22.2µs
+pointer 1 260,93 right=false
+refresh 17.7µs
+refresh 101.7µs
+key "\u{11}" ctrl=true shift=false alt=false
+key "b" ctrl=true shift=false alt=false
+refresh 898µs
+focused false
+refresh 689µs
+focused true
+refresh 708.3µs
+pointer 0 160,225 right=false
+refresh 829.5µs
+pointer 0 160,225 right=true
+refresh 21.4µs
+focused false
+refresh 451.5µs
+pointer 0 160,225 right=true
+refresh 491.4µs
+focused true
+focused false
+refresh 477.7µs
+focused true
+refresh 592.6µs
+pointer 0 160,162 right=false
+refresh 810.9µs
+key "\u{12}" ctrl=false shift=false alt=true
+key "\u{f700}" ctrl=false shift=false alt=true
+refresh 758.2µs
+focused false
+refresh 532.6µs
+focused true
+refresh 240.7µs
+focused false
+refresh 245.2µs
+focused true
+refresh 329.1µs
+focused false
+refresh 321.1µs
+focused true
+refresh 415.1µs
+refresh 835µs
+pointer 0 150,170 right=false
+refresh 474.3µs
+focused false
+refresh 327.9µs
+focused true
+refresh 209.8µs
+bureau affiché : false
+focused false
+refresh 1.4694ms
+refresh 336.9µs
+focused true
+refresh 328.4µs
+focused false
+refresh 277.4µs
+focused true
+refresh 355.5µs
+refresh 887.1µs
+pointer 0 150,170 right=false
+refresh 335.7µs
+focused false
+refresh 311.7µs
+focused true
+refresh 241.7µs
+focused false
+refresh 538.1µs
+bureau affiché : true
+bureau affiché : false
+bureau affiché : true
+bureau affiché : false
+bureau affiché : true
+focused true
+refresh 1.2142ms
+bureau affiché : false
+focused false
+refresh 523.1µs
+focused true
+refresh 220.2µs
+focused false
+refresh 181.5µs
+focused true
+refresh 202µs
+focused false
+refresh 202.6µs
+focused true
+refresh 396.1µs
+focused false
+refresh 404.9µs
+focused true
+refresh 476.1µs
+focused false
+refresh 397.7µs
