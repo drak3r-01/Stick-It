@@ -129,7 +129,8 @@ unsafe extern "system" fn keep_bottom(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
             // Un simple déplacement de la note active (glisser) ne change pas son rang parmi les notes.
             if p.flags.contains(SWP_NOZORDER) && GetActiveWindow() == h { return DefSubclassProc(h, msg, wp, lp); }
             p.flags &= !SWP_NOZORDER;
-            p.hwndInsertAfter = if SHOWING.load(Ordering::Relaxed) { HWND_TOPMOST } else { HWND_BOTTOM };
+            // Bureau affiché : notes TOPMOST ; HWND_TOP (activation, raise_note) reste tel quel, il place la note au sommet du groupe.
+            p.hwndInsertAfter = if SHOWING.load(Ordering::Relaxed) { if p.hwndInsertAfter == HWND_TOP { HWND_TOP } else { HWND_TOPMOST } } else { HWND_BOTTOM };
         }
         DefSubclassProc(h, msg, wp, lp)
     }
