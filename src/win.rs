@@ -150,7 +150,17 @@ fn raise_note(active: isize) {
     if SHOWING.load(Ordering::Relaxed) {
         // Bureau affiché : les notes sont toutes TOPMOST ; HWND_TOP place la note active au sommet de ce groupe
         // (HWND_TOPMOST ne bougerait pas une fenêtre déjà TOPMOST).
-        unsafe { let _ = SetWindowPos(HWND(active as *mut _), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+        let h = HWND(active as *mut _);
+        unsafe {
+            let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            let _ = SetWindowPos(h, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+        if crate::note::profiling() {
+            NOTES.with(|n| for &(raw, _) in n.borrow().iter() {
+                let ex = unsafe { GetWindowLongPtrW(HWND(raw as *mut _), GWL_EXSTYLE) };
+                eprintln!("  note {raw:#x} style étendu {ex:#x}{}", if raw == active { " (active)" } else { "" });
+            });
+        }
         return;
     }
     NOTES.with(|n| for &(raw, desktop) in n.borrow().iter() {
