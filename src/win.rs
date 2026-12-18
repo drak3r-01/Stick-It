@@ -9,6 +9,7 @@ use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXCLUDED_FROM_PEEK, Dwm
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
 use windows::Win32::System::Threading::{CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, SetEvent, WaitForSingleObject};
+use windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 use windows::Win32::UI::Shell::{
     DefSubclassProc, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, RemoveWindowSubclass, SIGDN_FILESYSPATH,
     SetWindowSubclass, ShellExecuteW,
@@ -16,7 +17,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, EVENT_SYSTEM_FOREGROUND, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
     IsIconic, IsWindow, IsWindowVisible, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_ACTIVATE, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
+    STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_ACTIVATE, WM_STYLECHANGING, WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING,
     WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR, w};
@@ -130,8 +131,10 @@ unsafe extern "system" fn keep_bottom(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
         }
         let r = DefSubclassProc(h, msg, wp, lp);
         // Toutes les notes restent sous les fenêtres d'application, mais la note active passe devant les autres notes :
-        // on renvoie les autres tout au fond, la note active reste juste au-dessus d'elles.
-        if msg == WM_ACTIVATE && (wp.0 & 0xFFFF) != 0 && !SHOWING.load(Ordering::Relaxed) {
+        // on renvoie les autres tout au fond, la note active reste juste au-dessus d'elles. À refaire à chaque
+        // déplacement de la note active, car son propre repositionnement (ci-dessus) la remet au fond.
+        let active = if msg == WM_ACTIVATE { (wp.0 & 0xFFFF) != 0 } else { msg == WM_WINDOWPOSCHANGED && GetActiveWindow() == h };
+        if active && !SHOWING.load(Ordering::Relaxed) {
             NOTES.with(|n| for &(raw, desktop) in n.borrow().iter() {
                 if desktop && raw != h.0 as isize {
                     let _ = SetWindowPos(HWND(raw as *mut _), Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);

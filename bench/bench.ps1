@@ -148,13 +148,15 @@ Clean; Point 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60;
 Clean; Click 200 237; Keys "%{UP}"; Shot "7a-alt-haut"
 Clean; DClick 790 137; Start-Sleep -Milliseconds 400; Keys "Mon nom{ENTER}"; Shot "7b-renommer"
 
-# Ordre des notes : la note active doit passer devant les autres notes. « Emojis » (400,400) est remontée sur « Idées » (400,80).
+# Ordre des notes : la note active doit passer devant les autres notes. « Emojis » (400,400) est remontée sur « Idées »
+# (400,80) : après le déplacement elle est active, donc devant ; un clic sur « Idées » la remet devant, et ainsi de suite.
 Clean; Drag 470 417 470 300; Start-Sleep -Milliseconds 500
-$r.z_depart = [M]::TopAt(550, 350)
+$r.z_apres_deplacement = [M]::TopAt(550, 350)
+$r.z_emojis_devant_apres_deplacement = -not ($r.z_apres_deplacement -like "400,80,*")
 Clean; Click 550 95; Start-Sleep -Milliseconds 500; Shot "7c-ordre-idees"
 $r.z_apres_clic_idees = [M]::TopAt(550, 350)
 $r.z_idees_devant = ($r.z_apres_clic_idees -like "400,80,*")
-Clean; Click 470 300; Start-Sleep -Milliseconds 500; Shot "7d-ordre-emojis"
+Clean; Click 550 500; Start-Sleep -Milliseconds 500; Shot "7d-ordre-emojis"
 $r.z_apres_clic_emojis = [M]::TopAt(550, 350)
 $r.z_emojis_devant = -not ($r.z_apres_clic_emojis -like "400,80,*")
 Clean; Drag 470 300 470 417; Start-Sleep -Milliseconds 500
