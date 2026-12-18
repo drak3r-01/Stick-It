@@ -39,8 +39,17 @@ pub struct App {
 
 thread_local! {
     static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
-    /// La prochaine fenêtre créée est-elle une note (pour régler ses attributs winit) ?
+    /// La prochaine fenêtre créée est-elle une note ou un menu (sans bouton dans la barre des tâches) ?
     static NOTE_WINDOW: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Crée une fenêtre de note ou de menu. Slint calcule les attributs winit dès la création du composant (pas à `show()`) :
+/// c'est donc là qu'il faut dire que la fenêtre n'a pas de bouton dans la barre des tâches.
+fn popup_window<T>(new: impl FnOnce() -> Result<T, slint::PlatformError>) -> Result<T, slint::PlatformError> {
+    NOTE_WINDOW.with(|f| f.set(true));
+    let w = new();
+    NOTE_WINDOW.with(|f| f.set(false));
+    w
 }
 
 pub fn app() -> Rc<App> { APP.with(|a| a.borrow().clone().expect("application initialisée")) }
@@ -64,7 +73,7 @@ impl App {
             }
             return;
         }
-        let Ok(ui) = NoteWindow::new() else { return };
+        let Ok(ui) = popup_window(NoteWindow::new) else { return };
         let w = Rc::downgrade(nv);
         {
             let mut v = nv.borrow_mut();
@@ -161,9 +170,7 @@ impl App {
             });
         }
 
-        NOTE_WINDOW.with(|f| f.set(true));
         let _ = ui.show();
-        NOTE_WINDOW.with(|f| f.set(false));
         if let Ok(mut v) = nv.try_borrow_mut() {
             v.focused = focus;
             v.refresh(focus);
@@ -208,9 +215,7 @@ impl App {
             let _ = win;
             EventResult::Propagate
         });
-        NOTE_WINDOW.with(|f| f.set(true));
         let _ = m.show();
-        NOTE_WINDOW.with(|f| f.set(false));
         m.window().with_winit_window(|ww| ww.focus_window());
         m.invoke_focus_menu();
     }
@@ -422,7 +427,7 @@ fn main() {
     loaded.reverse(); // les plus récentes d'abord dans la liste
     let manager = Manager::new().expect("fenêtre principale");
     let manager_model = Rc::new(VecModel::default());
-    let menu = MenuWindow::new().expect("fenêtre du menu");
+    let menu = popup_window(MenuWindow::new).expect("fenêtre du menu");
     menu.set_swatches(ModelRc::new(VecModel::from(store::PALETTE.iter().map(|c| note::color(*c)).collect::<Vec<_>>())));
     manager.set_notes(ModelRc::from(manager_model.clone()));
     manager.set_can_pick_folder(cfg!(windows));

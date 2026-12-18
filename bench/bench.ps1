@@ -62,6 +62,23 @@ public class M { [DllImport("user32.dll")] public static extern void mouse_event
   } }
 "@
 [void][M]::SetProcessDPIAware()
+# Boutons de la barre des tâches (UI Automation) : les notes ne doivent pas y figurer, seul le gestionnaire (fenêtre
+# de configuration) en a un quand il est ouvert. Le Bloc-notes sert de témoin : le détecteur doit le voir.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+function TaskbarButtons {
+  try {
+    $ae = [System.Windows.Automation.AutomationElement]
+    $tray = $ae::RootElement.FindFirst("Children", (New-Object System.Windows.Automation.PropertyCondition($ae::ClassNameProperty, "Shell_TrayWnd")))
+    $btn = New-Object System.Windows.Automation.PropertyCondition($ae::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+    return @($tray.FindAll("Descendants", $btn) | ForEach-Object { $_.Current.Name })
+  } catch { return @("erreur : $_") }
+}
+function Taskbar($tag) {
+  $t = TaskbarButtons
+  $r["barre_${tag}"] = $t -join " | "
+  $r["barre_${tag}_stickit"] = @($t | Where-Object { $_ -match "Stick" }).Count
+  Write-Host "Barre des tâches ($tag) : $($t -join ' | ')"
+}
 New-Item -ItemType Directory -Force $Out | Out-Null
 $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 function Shot($name) {
@@ -105,6 +122,7 @@ $r.idle_cpu_ms_per_15s = [math]::Round($c1 - $c0, 1)
 $mods = $p.Modules | ForEach-Object { $_.ModuleName.ToLower() } | Sort-Object -Unique
 $mods | Out-File "$Out\modules.txt"
 $r.modules_total = $mods.Count
+Taskbar "demarrage"
 $r.gpu_modules = @($mods | Where-Object { $_ -match "d3d|dxgi|opengl|vulkan|dcomp|d2d|nvapi|amdxc|igd|wgl|webview" })
 
 # Survol du bandeau : boutons et infobulle.
@@ -118,7 +136,7 @@ Keys "^b"; Shot "5-gras"
 # Menu « ... » (menu personnalisé).
 Clean; Click 323 57; Start-Sleep -Milliseconds 600; Shot "6-menu"; Keys "{ESC}"
 # Clic droit : menu personnalisé (fenêtre à part) ; il se ferme à un clic ailleurs, puis à Échap.
-Clean; Click 200 300; Point 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Shot "7-clic-droit"
+Clean; Click 200 300; Point 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Shot "7-clic-droit"; Taskbar "menu_ouvert"
 Click 900 700; Start-Sleep -Milliseconds 700; Shot "7-clic-droit-ferme-clic"
 Clean; Point 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Keys "{ESC}"; Start-Sleep -Milliseconds 500; Shot "7-clic-droit-ferme-echap"
 # Alt+↑ : déplacement de ligne (comme VS Code) ; double-clic sur le bandeau : renommer la note.
@@ -132,6 +150,7 @@ function TestBureau($tag) {
   $np = Start-Process notepad -PassThru -WindowStyle Maximized; Start-Sleep 3; Clean
   $r["${tag}_sous_bloc_notes"] = -not (NoteVisible 550 250)
   Shot "9a-$tag-bloc-notes"
+  if ($tag -eq "avec") { Taskbar "bloc_notes" }
   (New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 3
   $r["${tag}_visible_apres_toggledesktop"] = NoteVisible 550 250
   Write-Host "Ordre Z après ToggleDesktop ($tag) :"; Write-Host ([M]::ZOrder(550, 250)); Shot "9b-$tag-bureau-com"
@@ -140,6 +159,7 @@ function TestBureau($tag) {
   Shot "9c-$tag-restaure-com"
   [M]::WinD(); Start-Sleep 3
   $r["${tag}_visible_apres_win_d"] = NoteVisible 550 250
+  if ($tag -eq "avec") { Taskbar "apres_win_d" }
   Write-Host "Ordre Z après Win+D ($tag) :"; Write-Host ([M]::ZOrder(550, 250)); Shot "9d-$tag-bureau-win-d"
   [M]::WinD(); Start-Sleep 3
   $r["${tag}_cachee_apres_restauration_win_d"] = -not (NoteVisible 550 250)
@@ -149,7 +169,7 @@ function TestBureau($tag) {
 TestBureau "avec"
 
 # Seconde instance : réveille la première, qui affiche le gestionnaire.
-Start-Process $Exe; Start-Sleep 3; Shot "8-gestionnaire"
+Start-Process $Exe; Start-Sleep 3; Shot "8-gestionnaire"; Taskbar "gestionnaire"
 $p.Refresh(); $r.working_set_after_mb = [math]::Round($p.WorkingSet64 / 1MB, 1); $r.peak_working_set_mb = [math]::Round($p.PeakWorkingSet64 / 1MB, 1)
 $r.second_instance_exited = (@(Get-Process stick-it -ErrorAction SilentlyContinue).Count -eq 1)
 # Même essai sans la surveillance du bureau (STICKIT_DESKTOP_WATCH=0) : montre ce que la correction change.
