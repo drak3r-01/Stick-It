@@ -61,25 +61,32 @@ pub fn style_note(win: &winit::window::Window, border: [u8; 3], pinned: bool) {
     win.set_border_color(Some(Color::from_rgb(border[0], border[1], border[2])));
     let Some(h) = hwnd(win) else { return };
     unsafe {
-        // winit réécrit le style étendu à chaque changement d'attribut : on le corrige au passage.
-        let _ = SetWindowSubclass(h, Some(tool_style), 2, 0);
         // Ne pas s'estomper en « verre » quand on survole « Afficher le bureau ».
         let excluded = 1i32;
         let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &excluded as *const i32 as *const _, 4);
         NOTES.with(|n| n.borrow_mut().push((h.0 as isize, !pinned)));
         watch_desktop();
-        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
-        SetWindowLongPtrW(h, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize));
-        let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        tool_window(h);
     }
     set_desktop(win, !pinned);
 }
 
-/// Menu du clic droit : coins arrondis et ombre de Windows 11.
+/// Fenêtre d'outil : ni bouton dans la barre des tâches, ni entrée dans Alt+Tab.
+unsafe fn tool_window(h: HWND) {
+    unsafe {
+        let _ = SetWindowSubclass(h, Some(tool_style), 2, 0);
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        SetWindowLongPtrW(h, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize));
+        let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+}
+
+/// Menu du clic droit : coins arrondis et ombre de Windows 11, absent de la barre des tâches.
 pub fn style_popup(win: &winit::window::Window) {
     use winit::platform::windows::{CornerPreference, WindowExtWindows};
     win.set_undecorated_shadow(true);
     win.set_corner_preference(CornerPreference::Round);
+    if let Some(h) = hwnd(win) { unsafe { tool_window(h) } }
 }
 
 pub fn set_border(win: &winit::window::Window, border: [u8; 3]) {
