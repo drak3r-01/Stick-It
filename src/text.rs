@@ -22,9 +22,6 @@ struct GKey { face: u8, id: u16, size: u32, sub: u8 }
 
 struct Bmp { left: i32, top: i32, w: usize, h: usize, cov: Vec<u8> }
 
-/// Identifiant d'un emoji dans `Fonts::emo_src`.
-type EmoId = u32;
-
 /// Image d'emoji redimensionnée (RGBA, couleurs prémultipliées).
 struct Pic { w: usize, h: usize, px: Vec<u8> }
 
@@ -34,10 +31,7 @@ pub struct Fonts {
     cache: HashMap<GKey, Bmp>,
     /// Courbe de contraste appliquée à la couverture (texte un peu plus net et plus noir).
     lut: [u8; 256],
-    pics: HashMap<(EmoId, u32), Option<Pic>>,
-    /// Emojis rencontrés : identifiant -> source (image Twemoji, ou texte à faire dessiner par Windows).
-    emo_src: Vec<(String, Option<&'static [u8]>)>,
-    emo_ids: HashMap<String, EmoId>,
+    pics: HashMap<(usize, u32), Option<Pic>>,
     next_sys: usize,
 }
 
@@ -57,7 +51,7 @@ impl Fonts {
     pub fn load() -> Self {
         let faces = FACES.iter().map(|b| FontRef::try_from_slice(b).expect("police intégrée")).collect();
         let lut = std::array::from_fn(|i| ((i as f32 / 255.0).powf(0.82) * 255.0 + 0.5) as u8);
-        Fonts { faces, cache: HashMap::new(), lut, pics: HashMap::new(), emo_src: Vec::new(), emo_ids: HashMap::new(), next_sys: 0 }
+        Fonts { faces, cache: HashMap::new(), lut, pics: HashMap::new(), next_sys: 0 }
     }
 
     /// Charge la police de repli suivante du système (si elle existe) ; faux quand il n'y en a plus.
@@ -71,37 +65,21 @@ impl Fonts {
         false
     }
 
-    /// Identifiant de l'emoji formé par l'amas de caractères `g`, si c'en est un (les emojis peuvent former des séquences :
+    /// Image Twemoji de l'amas de caractères `g`, si c'est un emoji (les emojis peuvent former des séquences :
     /// drapeaux, familles, teintes de peau). Un symbole que les polices savent dessiner (☀ ♥ ✔) reste du texte,
     /// sauf s'il est suivi du sélecteur d'emoji (U+FE0F) ou qu'il s'affiche en emoji par défaut (✅ ⭐).
-    /// Sous Windows, l'image vient du système ; Twemoji sert partout ailleurs et de repli.
-    fn emoji(&mut self, g: &str) -> Option<EmoId> {
+    fn emoji(&mut self, g: &str) -> Option<&'static [u8]> {
         let first = g.chars().next()?;
-        let known = lookup_emoji(g);
-        if (first as u32) < 0xA9 {
-            if !(g.contains('\u{20E3}') && g.contains('\u{FE0F}')) || (known.is_none() && !cfg!(windows)) { return None; }
-        } else {
-            let forced = g.contains('\u{FE0F}') || g.contains('\u{200D}') || first as u32 >= 0x1F000 || emoji_presentation(first);
-            if !forced && self.glyph(0, first).1.0 != 0 { return None; }
-            // Emoji plus récent que Twemoji : Windows le connaît peut-être (blocs des pictogrammes uniquement).
-            if known.is_none() && !(cfg!(windows) && (0x1F300..=0x1FAFF).contains(&(first as u32))) { return None; }
-        }
-        if let Some(&id) = self.emo_ids.get(g) { return Some(id); }
-        let id = self.emo_src.len() as EmoId;
-        self.emo_src.push((g.to_owned(), known));
-        self.emo_ids.insert(g.to_owned(), id);
-        Some(id)
+        if (first as u32) < 0xA9 { return (g.contains('\u{20E3}') && g.contains('\u{FE0F}')).then(|| lookup_emoji(g)).flatten(); }
+        let forced = g.contains('\u{FE0F}') || g.contains('\u{200D}') || first as u32 >= 0x1F000 || emoji_presentation(first);
+        if !forced && self.glyph(0, first).1.0 != 0 { return None; }
+        lookup_emoji(g)
     }
 
-    /// Emoji dessiné sur un carré de `side` pixels (mis en cache).
-    fn pic(&mut self, id: EmoId, side: u32) -> Option<&Pic> {
+    /// Emoji dessiné sur un carré de `side` pixels.
+    fn pic(&mut self, png: &'static [u8], side: u32) -> Option<&Pic> {
         if self.pics.len() > 600 { self.pics.clear(); }
-        let src = &self.emo_src[id as usize];
-        self.pics.entry((id, side)).or_insert_with(|| {
-            #[cfg(windows)]
-            if let Some(px) = crate::emoji_win::render(&src.0, side) { return Some(Pic { w: side as usize, h: side as usize, px }); }
-            decode_png(src.1?, side as usize)
-        }).as_ref()
+        self.pics.entry((png.as_ptr() as usize, side)).or_insert_with(|| decode_png(png, side as usize)).as_ref()
     }
 
     fn face_for(st: &St) -> u8 { if st.code { MONO } else { st.bold as u8 + 2 * st.italic as u8 } }
@@ -224,7 +202,7 @@ struct G { x: f32, row: u16, face: u8, id: u16, size: f32, col: Rgb, a: f32 }
 
 /// Emoji à dessiner : abscisse, ligne affichée, taille du texte, image.
 #[derive(Clone, Copy)]
-struct Emo { x: f32, row: u16, size: f32, id: EmoId, a: f32 }
+struct Emo { x: f32, row: u16, size: f32, png: &'static [u8], a: f32 }
 
 /// Largeur d'un emoji, et taille de son image, relatives à la taille du texte.
 const EMO_ADV: f32 = 1.2;
@@ -254,7 +232,7 @@ pub struct LineLayout {
 /// Hauteur de ligne relative à la taille de police.
 pub const LH: f32 = 1.5;
 
-struct It { byte: usize, adv: f32, g: Option<(u8, GlyphId, f32, Rgb, f32)>, emo: Option<EmoId>, space: bool, st: St }
+struct It { byte: usize, adv: f32, g: Option<(u8, GlyphId, f32, Rgb, f32)>, emo: Option<&'static [u8]>, space: bool, st: St }
 
 /// Met en page une ligne analysée sur `width` pixels.
 pub fn layout(fonts: &mut Fonts, text: &str, m: &md::Line, th: &Theme, width: f32, first: bool) -> LineLayout {
@@ -283,8 +261,8 @@ pub fn layout(fonts: &mut Fonts, text: &str, m: &md::Line, th: &Theme, width: f3
                 items.extend(gr.char_indices().map(|(j, _)| It { byte: g0 + j, adv: 0.0, g: None, emo: None, space: false, st }));
                 continue;
             }
-            if let Some(id) = fonts.emoji(gr) {
-                items.push(It { byte: g0, adv: (size * EMO_ADV).round(), g: None, emo: Some(id), space: false, st });
+            if let Some(png) = fonts.emoji(gr) {
+                items.push(It { byte: g0, adv: (size * EMO_ADV).round(), g: None, emo: Some(png), space: false, st });
                 items.extend(gr.char_indices().skip(1).map(|(j, _)| It { byte: g0 + j, adv: 0.0, g: None, emo: None, space: false, st }));
                 prev = None;
                 continue;
@@ -352,7 +330,7 @@ pub fn layout(fonts: &mut Fonts, text: &str, m: &md::Line, th: &Theme, width: f3
         for it in &items[*w..end] {
             stops.push(Stop { byte: it.byte, x: x.min(max_x), row: r as u16, eol: false });
             if let Some((face, id, sz, col, a)) = it.g { glyphs.push(G { x, row: r as u16, face, id: id.0, size: sz, col, a }); }
-            if let Some(id) = it.emo { emos.push(Emo { x, row: r as u16, size, id, a: if it.st.dim { if th.dark { 0.55 } else { 0.5 } } else { 1.0 } }); }
+            if let Some(png) = it.emo { emos.push(Emo { x, row: r as u16, size, png, a: if it.st.dim { if th.dark { 0.55 } else { 0.5 } } else { 1.0 } }); }
             let st = it.st;
             if !st.hide && it.adv > 0.0 {
                 let mut add = |k, col: Rgb, a: f32| match segs.last_mut() {
@@ -621,7 +599,7 @@ pub fn draw(fonts: &mut Fonts, cv: &mut Canvas, l: &LineLayout, ox: f32, oy: f32
         let row = l.rows[e.row as usize];
         let x = (ox + e.x + (e.size * EMO_ADV).round() / 2.0 - side / 2.0).round() as i32;
         let y = (oy + row.base + e.size * 0.17 - side).round() as i32;
-        if let Some(p) = fonts.pic(e.id, side as u32) { cv.pic(p, x, y, e.a, clip); }
+        if let Some(p) = fonts.pic(e.png, side as u32) { cv.pic(p, x, y, e.a, clip); }
     }
     // Traits (souligné, barré, liens).
     for s in l.segs.iter().filter(|s| !matches!(s.k, SegK::Mark | SegK::Code)) {

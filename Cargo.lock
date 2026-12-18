@@ -4151,7 +4151,6 @@ dependencies = [
  "twemoji-assets",
  "unicode-segmentation",
  "windows",
- "windows-numerics",
  "winresource",
 ]
 
