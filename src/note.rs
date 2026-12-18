@@ -28,6 +28,8 @@ enum HotKind { Check(usize), Link(String) }
 
 pub struct NoteView {
     pub note: store::Note,
+    /// Le thème de Windows est sombre (pour la couleur « Système »).
+    pub os_dark: bool,
     pub ui: Option<NoteWindow>,
     pub doc: Doc,
     me: Weak<RefCell<NoteView>>,
@@ -83,6 +85,14 @@ fn hsl(h: f32, s: f32, l: f32) -> Rgb {
 
 pub fn dark(c: Rgb) -> bool { (0.299 * c[0] as f32 + 0.587 * c[1] as f32 + 0.114 * c[2] as f32) < 128.0 }
 pub fn ink_of(c: Rgb) -> Rgb { if dark(c) { [0xf5, 0xf5, 0xf7] } else { [0x1d, 0x1d, 0x1f] } }
+/// Teinte (degrés), saturation et luminosité (0 à 1) d'une couleur.
+pub fn rgb_to_hsv(c: Rgb) -> (f32, f32, f32) {
+    let [r, g, b] = c.map(|x| x as f32 / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let d = max - min;
+    let h = if d == 0.0 { 0.0 } else if max == r { 60.0 * (((g - b) / d) % 6.0) } else if max == g { 60.0 * ((b - r) / d + 2.0) } else { 60.0 * ((r - g) / d + 4.0) };
+    (if h < 0.0 { h + 360.0 } else { h }, if max == 0.0 { 0.0 } else { d / max }, max)
+}
 pub fn color(c: Rgb) -> slint::Color { slint::Color::from_rgb_u8(c[0], c[1], c[2]) }
 #[cfg_attr(not(windows), allow(dead_code))]
 fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb { std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8) }
@@ -90,8 +100,8 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb { std::array::from_fn(|i| (a[i] as f32 + (
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn border_of(c: Rgb) -> Rgb { if dark(c) { mix(c, [255; 3], 0.12) } else { mix(c, [0; 3], 0.16) } }
 
-fn theme_of(note: &store::Note, sf: f32) -> Theme {
-    let c = note.color;
+fn theme_of(note: &store::Note, os_dark: bool, sf: f32) -> Theme {
+    let c = note.paper(os_dark);
     let d = dark(c);
     let hue_yellow = !d && c[0] > 200 && c[1] > 190 && c[2] < 200 && c[0] >= c[2];
     Theme {
@@ -117,9 +127,9 @@ pub fn with<R>(w: &Weak<RefCell<NoteView>>, f: impl FnOnce(&mut NoteView) -> R) 
 impl NoteView {
     pub fn new(note: store::Note) -> Rc<RefCell<Self>> {
         let doc = Doc::new(&note.text);
-        let theme = theme_of(&note, 1.0);
+        let theme = theme_of(&note, false, 1.0);
         Rc::new_cyclic(|me| RefCell::new(NoteView {
-            note, ui: None, doc, me: me.clone(), cache: HashMap::new(), cache_key: 0, lines: vec![], tops: vec![], total: 0.0, theme,
+            note, os_dark: false, ui: None, doc, me: me.clone(), cache: HashMap::new(), cache_key: 0, lines: vec![], tops: vec![], total: 0.0, theme,
             sf: 1.0, w: 0, h: 0, scroll: 0.0, focused: false, goal_x: None, upstream: false, drag: None, drag_at: (0.0, 0.0),
             clicks: (Instant::now() - Duration::from_secs(5), 0.0, 0.0, 0), raster_key: 0, hots: vec![],
             hots_model: Rc::new(VecModel::default()), sel_bar: false, ime_area: (0, 0, 0), blink: Timer::default(), blinks: 0,
@@ -131,17 +141,45 @@ impl NoteView {
     pub fn ui(&self) -> Option<NoteWindow> { self.ui.as_ref().map(|u| u.clone_strong()) }
     pub fn hots_model(&self) -> ModelRc<Hot> { ModelRc::from(self.hots_model.clone()) }
 
+    /// Couleur du papier (la couleur « Système » suit le thème de Windows).
+    pub fn paper(&self) -> Rgb { self.note.paper(self.os_dark) }
+
+    /// Pastille du menu : 0 à 5 palette, 6 « Système », 7 couleur personnalisée.
+    pub fn palette_index(&self) -> i32 {
+        if self.note.system { return 6; }
+        store::PALETTE.iter().position(|p| *p == self.note.color).map_or(7, |i| i as i32)
+    }
+
+    /// Le thème de Windows a changé (ou vient d'être lu) : la couleur « Système » doit suivre.
+    pub fn set_os_dark(&mut self, dark: bool) {
+        if self.os_dark == dark { return; }
+        self.os_dark = dark;
+        if self.note.system { self.recolor(); }
+    }
+
+    /// Applique la couleur de la note : fenêtre, rendu du texte et liseré.
+    fn recolor(&mut self) {
+        self.apply_colors();
+        self.raster_key = 0;
+        self.refresh(false);
+        #[cfg(windows)]
+        if let Some(ui) = &self.ui {
+            use slint::winit_030::WinitWindowAccessor;
+            ui.window().with_winit_window(|w| crate::win::set_border(w, border_of(self.paper())));
+        }
+    }
+
     /// Couleurs de la fenêtre selon la couleur de la note.
     pub fn apply_colors(&self) {
         let Some(ui) = &self.ui else { return };
-        let c = self.note.color;
+        let c = self.paper();
         ui.set_paper(color(c));
         ui.set_ink(color(ink_of(c)));
         ui.set_accent(color(accent_of(c)));
         ui.set_dark_paper(dark(c));
         ui.set_pinned(self.note.pinned);
         ui.set_title_text(self.note.title.as_str().into());
-        ui.set_palette_index(store::PALETTE.iter().position(|p| *p == c).map_or(-1, |i| i as i32));
+        ui.set_palette_index(self.palette_index());
     }
 
     // ---------- Mise en page et rendu ----------
@@ -167,7 +205,7 @@ impl NoteView {
         self.h = (size.height as f32 - header).max(1.0) as u32;
         let (pad_x, pad_top, pad_bot) = ((PAD_X * sf).round(), (PAD_TOP * sf).round(), (PAD_BOTTOM * sf).round());
         let width = (self.w as f32 - 2.0 * pad_x).max(20.0);
-        self.theme = theme_of(&self.note, sf);
+        self.theme = theme_of(&self.note, self.os_dark, sf);
         let gkey = hash(&(self.w, (self.theme.px * 8.0) as u32, self.theme.paper));
         if gkey != self.cache_key { self.cache.clear(); self.cache_key = gkey; }
 
@@ -935,19 +973,19 @@ impl NoteView {
             "close" => return Some(Act::Close),
             "delete" => return Some(Act::Trash),
             "manager" => return Some(Act::Manager),
+            "color:system" => { self.note.system = true; return self.color_changed(); }
             c if c.starts_with("color:") => {
                 let i: usize = c[6..].parse().ok()?;
                 self.note.color = *store::PALETTE.get(i)?;
-                self.apply_colors();
-                self.raster_key = 0;
-                self.refresh(false);
-                self.schedule_save();
-                #[cfg(windows)]
-                if let Some(ui) = &self.ui {
-                    use slint::winit_030::WinitWindowAccessor;
-                    ui.window().with_winit_window(|w| crate::win::set_border(w, border_of(self.note.color)));
-                }
-                return Some(Act::Recolor);
+                self.note.system = false;
+                return self.color_changed();
+            }
+            // Couleur personnalisée : `color-rgb:RRGGBB`.
+            c if c.starts_with("color-rgb:") => {
+                let rgb = store::parse_hex(&c[10..])?;
+                self.note.color = rgb;
+                self.note.system = false;
+                return self.color_changed();
             }
             _ => return None,
         }
@@ -958,14 +996,25 @@ impl NoteView {
         None
     }
 
+    fn color_changed(&mut self) -> Option<Act> {
+        self.recolor();
+        self.schedule_save();
+        Some(Act::Recolor)
+    }
+
     /// Nouveau nom de la note (vide : on revient à la première ligne comme titre).
-    pub fn rename(&mut self, name: &str) {
+    pub fn set_title(&mut self, name: &str) {
         let name = store::Note::clean_title(name);
         if name != self.note.title {
             self.note.title = name;
             self.apply_colors();
             self.schedule_save();
         }
+    }
+
+    /// Renommage depuis l'en-tête de la note : le focus revient au texte.
+    pub fn rename(&mut self, name: &str) {
+        self.set_title(name);
         if let Some(ui) = &self.ui { ui.invoke_focus_text(); }
     }
 
@@ -1017,5 +1066,14 @@ mod tests {
     fn enclose_strips_nested_markers() {
         assert_eq!(super::enclose("Penser à **tout** vérifier", "**"), "**Penser à tout vérifier**");
         assert_eq!(super::enclose("a *b*", "*"), "*a *b**");
+    }
+
+    #[test]
+    fn hsv_roundtrip() {
+        // Rouge, vert, bleu, gris : teinte, saturation et luminosité attendues.
+        for (c, hsv) in [([255, 0, 0], (0.0, 1.0, 1.0)), ([0, 255, 0], (120.0, 1.0, 1.0)), ([0, 0, 255], (240.0, 1.0, 1.0)), ([128, 128, 128], (0.0, 0.0, 128.0 / 255.0))] {
+            let (h, s, v) = super::rgb_to_hsv(c);
+            assert!((h - hsv.0).abs() < 0.5 && (s - hsv.1).abs() < 0.01 && (v - hsv.2).abs() < 0.01, "{c:?} -> {h} {s} {v}");
+        }
     }
 }

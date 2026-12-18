@@ -7,6 +7,8 @@ pub struct Note {
     /// Nom donné à la note (vide : le titre est la première ligne du texte).
     pub title: String,
     pub color: [u8; 3],
+    /// Couleur « Système » : papier clair ou sombre selon le thème de Windows (`color` n'est alors pas utilisée).
+    pub system: bool,
     pub pos: Option<[f32; 2]>,
     pub size: [f32; 2],
     pub font: f32,
@@ -14,16 +16,24 @@ pub struct Note {
     pub open: bool,
 }
 
-pub const PALETTE: [[u8; 3]; 8] = [
+pub const PALETTE: [[u8; 3]; 6] = [
     [0xFF, 0xF1, 0xA6], [0xFF, 0xC9, 0xDB], [0xBF, 0xE0, 0xFF], [0xC6, 0xEF, 0xC0],
-    [0xDD, 0xCB, 0xFF], [0xFF, 0xD7, 0xA8], [0xE8, 0xE8, 0xE8], [0x33, 0x36, 0x3F],
+    [0xDD, 0xCB, 0xFF], [0xFF, 0xD7, 0xA8],
 ];
+/// Papier de la couleur « Système » : blanc en thème clair, gris très foncé en thème sombre.
+pub const SYSTEM_LIGHT: [u8; 3] = [0xF8, 0xF8, 0xF6];
+pub const SYSTEM_DARK: [u8; 3] = [0x1E, 0x1F, 0x24];
 
 impl Note {
     pub fn new(text: &str, color: [u8; 3], pos: Option<[f32; 2]>) -> Self {
         let ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
-        Note { id: format!("note-{ms}"), text: text.into(), title: String::new(), color, pos, size: [300.0, 320.0],
+        Note { id: format!("note-{ms}"), text: text.into(), title: String::new(), color, system: false, pos, size: [300.0, 320.0],
                font: 16.0, pinned: false, open: true }
+    }
+
+    /// Couleur du papier ; `os_dark` : le thème de Windows est sombre.
+    pub fn paper(&self, os_dark: bool) -> [u8; 3] {
+        match (self.system, os_dark) { (false, _) => self.color, (true, false) => SYSTEM_LIGHT, (true, true) => SYSTEM_DARK }
     }
 
     /// Lignes de texte sans les marqueurs markdown les plus courants.
@@ -54,9 +64,10 @@ impl Note {
 
     fn serialize(&self) -> String {
         let [r, g, b] = self.color;
+        let color = if self.system { "system".to_string() } else { format!("#{r:02X}{g:02X}{b:02X}") };
         let pos = self.pos.map_or(String::new(), |p| format!("pos: {:.0},{:.0}\n", p[0], p[1]));
         let title = if self.title.is_empty() { String::new() } else { format!("title: {}\n", self.title) };
-        format!("---\n{title}color: #{r:02X}{g:02X}{b:02X}\n{pos}size: {:.0},{:.0}\nfont: {}\npinned: {}\nopen: {}\n---\n{}",
+        format!("---\n{title}color: {color}\n{pos}size: {:.0},{:.0}\nfont: {}\npinned: {}\nopen: {}\n---\n{}",
             self.size[0], self.size[1], self.font, self.pinned, self.open, self.text)
     }
 
@@ -75,7 +86,9 @@ impl Note {
             let pair = |s: &str| s.split_once(',').and_then(|(a, b)| Some([a.trim().parse().ok()?, b.trim().parse().ok()?]));
             match k.trim() {
                 "title" => n.title = Note::clean_title(v),
-                "color" => if let Some(c) = parse_hex(v) { n.color = c },
+                "color" if v == "system" => n.system = true,
+                // Anciens gris clair et graphite : fusionnés dans la couleur « Système ».
+                "color" => if let Some(c) = parse_hex(v) { if c == [0xE8; 3] || c == [0x33, 0x36, 0x3F] { n.system = true } else { n.color = c } },
                 "pos" => n.pos = pair(v),
                 "size" => if let Some(s) = pair(v) { n.size = s },
                 "font" => if let Ok(f) = v.parse::<f32>() { n.font = f.clamp(9.0, 48.0) },
@@ -143,8 +156,8 @@ pub fn flush() {
     if worker().send(Job::Flush(tx)).is_ok() { let _ = rx.recv(); }
 }
 
-fn parse_hex(s: &str) -> Option<[u8; 3]> {
-    let s = s.strip_prefix('#')?;
+pub fn parse_hex(s: &str) -> Option<[u8; 3]> {
+    let s = s.strip_prefix('#').unwrap_or(s);
     let v = u32::from_str_radix(s, 16).ok().filter(|_| s.len() == 6)?;
     Some([(v >> 16) as u8, (v >> 8) as u8, v as u8])
 }
@@ -198,6 +211,20 @@ mod tests {
         let m = Note::parse("x".into(), &n.serialize());
         assert_eq!((m.text.as_str(), m.color, m.pos, m.pinned), (n.text.as_str(), [1, 2, 3], Some([10.0, 20.0]), true));
     }
+    #[test]
+    fn system_color() {
+        let mut n = Note::new("x", [1, 2, 3], None);
+        n.system = true;
+        let m = Note::parse("x".into(), &n.serialize());
+        assert!(m.system);
+        assert_eq!((m.paper(false), m.paper(true)), (SYSTEM_LIGHT, SYSTEM_DARK));
+        // Anciens gris et graphite : devenus « Système » ; une autre couleur reste telle quelle.
+        assert!(Note::parse("x".into(), "---\ncolor: #E8E8E8\n---\n").system);
+        assert!(Note::parse("x".into(), "---\ncolor: #33363F\n---\n").system);
+        let c = Note::parse("x".into(), "---\ncolor: #123456\n---\n");
+        assert_eq!((c.system, c.paper(true)), (false, [0x12, 0x34, 0x56]));
+    }
+
     #[test]
     fn title_and_preview() {
         let n = Note::new("# Courses\n\n- [ ] **Pain** frais\n", [0; 3], None);

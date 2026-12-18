@@ -48,6 +48,10 @@ component Row inherits Rectangle {
     in property <NoteItem> item;
     in property <bool> last;
     in property <length> win-w;
+    in property <bool> renaming;
+    callback context(length, length);
+    callback rename-done(string);
+    callback rename-cancel();
     callback open();
     callback toggle();
     callback trash();
@@ -55,7 +59,12 @@ component Row inherits Rectangle {
     background: ta.pressed ? T.sep : ta.has-hover ? T.hover : transparent;
     accessible-role: list-item;
     accessible-label: item.title;
-    ta := TouchArea { clicked => { root.open(); } double-clicked => { root.open(); } }
+    ta := TouchArea {
+        clicked => { root.open(); }
+        double-clicked => { root.open(); }
+        // Clic droit : menu de la note (couleur, nom, premier plan, corbeille).
+        pointer-event(e) => { if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) { root.context(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+    }
     // Pastille de couleur, façon post-it.
     Rectangle {
         x: 14px; y: (parent.height - 26px) / 2; width: 22px; height: 26px; border-radius: 5px;
@@ -67,7 +76,18 @@ component Row inherits Rectangle {
     VerticalLayout {
         x: 50px; width: parent.width - 50px - 76px;
         alignment: center; spacing: 2px;
-        Text { text: item.title; color: item.open ? T.text : T.text2; font-size: 14px; font-weight: 600; overflow: elide; }
+        if !root.renaming: Text { text: item.title; color: item.open ? T.text : T.text2; font-size: 14px; font-weight: 600; overflow: elide; }
+        if root.renaming: Rectangle {
+            height: 24px; border-radius: 6px; background: T.fill; border-width: 1.5px; border-color: T.accent;
+            ti := TextInput {
+                x: 6px; width: parent.width - 12px; height: parent.height; vertical-alignment: center; font-size: 14px; font-weight: 600; color: T.text;
+                text: item.title; single-line: true; selection-background-color: T.accent.with-alpha(0.35);
+                init => { self.focus(); self.select-all(); }
+                accepted => { root.rename-done(self.text); }
+                key-pressed(e) => { if (e.text == Key.Escape) { root.rename-cancel(); return accept; } reject }
+                changed has-focus => { if (!self.has-focus) { root.rename-done(self.text); } }
+            }
+        }
         Text { text: item.preview != "" ? item.preview : (item.open ? "Affichée" : "Masquée"); color: T.text2; font-size: 12px; overflow: elide; }
     }
     HorizontalLayout {
@@ -98,6 +118,10 @@ export component Manager inherits Window {
     in property <string> toast;
     in property <bool> toast-undo;
     in-out property <string> query;
+    // Note en cours de renommage dans la liste (id), vide sinon.
+    in-out property <string> renaming-id;
+    // Thème de Windows (couleur « Système » des notes).
+    out property <bool> system-dark: T.dark;
 
     callback new-note();
     callback open-note(string);
@@ -108,6 +132,9 @@ export component Manager inherits Window {
     callback pick-folder();
     callback open-folder();
     callback show-all();
+    callback context-note(string, length, length);
+    callback rename-note(string, string);
+    callback cancel-rename();
 
     public function focus-search() { search-input.focus(); }
 
@@ -170,6 +197,10 @@ export component Manager inherits Window {
                         open => { root.open-note(n.id); }
                         toggle => { root.toggle-note(n.id); }
                         trash => { root.trash-note(n.id); }
+                        context(x, y) => { root.context-note(n.id, x, y); }
+                        renaming: root.renaming-id == n.id;
+                        rename-done(t) => { root.rename-note(n.id, t); }
+                        rename-cancel => { root.cancel-rename(); }
                     }
                 }
                 // Défilement : fine barre superposée.

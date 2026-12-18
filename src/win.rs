@@ -9,15 +9,16 @@ use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXCLUDED_FROM_PEEK, Dwm
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
 use windows::Win32::System::Threading::{CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, SetEvent, WaitForSingleObject};
+use windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 use windows::Win32::UI::Shell::{
     DefSubclassProc, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, RemoveWindowSubclass, SIGDN_FILESYSPATH,
     SetWindowSubclass, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, EVENT_SYSTEM_FOREGROUND, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
+    CreateWindowExW, EVENT_SYSTEM_FOREGROUND, EnumWindows, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
     IsIconic, IsWindow, IsWindowVisible, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -34,6 +35,8 @@ thread_local! {
     static NOTES: RefCell<Vec<(isize, bool)>> = const { RefCell::new(Vec::new()) };
     static WATCHING: Cell<bool> = const { Cell::new(false) };
     /// Fenêtre du menu du clic droit : doit rester au-dessus des notes quand elles passent devant le bureau.
+    /// Réordonnancement des notes en cours : `keep_bottom` laisse alors le rang demandé tel quel.
+    static RAISING: Cell<bool> = const { Cell::new(false) };
     static MENU: Cell<isize> = const { Cell::new(0) };
 }
 /// Propriétaire invisible de toutes les notes : une fenêtre possédée n'a jamais de bouton dans la barre des tâches
@@ -123,13 +126,45 @@ unsafe extern "system" fn tool_style(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, 
 
 unsafe extern "system" fn keep_bottom(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
     unsafe {
-        if msg == WM_WINDOWPOSCHANGING {
+        if msg == WM_WINDOWPOSCHANGING && !RAISING.with(|r| r.get()) {
             let p = &mut *(lp.0 as *mut WINDOWPOS);
+            // Un simple déplacement de la note active (glisser) ne change pas son rang parmi les notes.
+            if p.flags.contains(SWP_NOZORDER) && GetActiveWindow() == h { return DefSubclassProc(h, msg, wp, lp); }
             p.flags &= !SWP_NOZORDER;
             p.hwndInsertAfter = if SHOWING.load(Ordering::Relaxed) { HWND_TOPMOST } else { HWND_BOTTOM };
         }
         DefSubclassProc(h, msg, wp, lp)
     }
+}
+
+/// La note `win` vient de prendre le focus : elle passe devant les autres notes (toutes restent sous les fenêtres
+/// d'application). Windows range la fenêtre activée après le message de focus : on attend la fin de l'activation,
+/// puis on renvoie les autres notes tout au fond, la note active reste juste au-dessus d'elles.
+pub fn raise_among_notes(win: &winit::window::Window) {
+    let Some(h) = hwnd(win) else { return };
+    let raw = h.0 as isize;
+    slint::Timer::single_shot(std::time::Duration::from_millis(30), move || raise_note(raw));
+}
+
+fn raise_note(active: isize) {
+    let top = HWND(active as *mut _);
+    let mut others: Vec<(usize, isize)> = NOTES.with(|n| {
+        let n = n.borrow();
+        if !n.iter().any(|&(raw, desktop)| raw == active && desktop) { return Vec::new(); }
+        // Rang dans l'ordre Z (nombre de fenêtres au-dessus) : on conserve l'ordre relatif des autres notes.
+        n.iter().filter(|&&(raw, desktop)| desktop && raw != active).map(|&(raw, _)| {
+            let (mut rank, mut w) = (0, HWND(raw as *mut _));
+            while let Ok(prev) = unsafe { GetWindow(w, GW_HWNDPREV) } { rank += 1; w = prev; }
+            (rank, raw)
+        }).collect()
+    });
+    // Du plus bas au plus haut : chacune est glissée juste sous la note active, la plus haute y reste en dernier.
+    others.sort_by_key(|&(rank, _)| std::cmp::Reverse(rank));
+    RAISING.with(|r| r.set(true));
+    for (_, raw) in others {
+        unsafe { let _ = SetWindowPos(HWND(raw as *mut _), Some(top), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+    }
+    RAISING.with(|r| r.set(false));
 }
 
 /// Surveille le premier plan : quand toutes les fenêtres sont réduites (Win+D, geste à trois doigts), les notes
@@ -157,9 +192,12 @@ fn refresh_desktop() {
             let h = HWND(raw as *mut _);
             unsafe {
                 if showing && IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_SHOWNOACTIVATE); }
-                if desktop && (showing || before) {
-                    let above = if showing { HWND_TOPMOST } else { HWND_BOTTOM };
-                    let _ = SetWindowPos(h, Some(above), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                // On ne touche au rang que si l'état change : re-poser TOPMOST sur une note déjà TOPMOST la remonte et
+                // ferait perdre à la note active sa place devant les autres.
+                if desktop {
+                    let topmost = GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TOPMOST.0 as isize != 0;
+                    if showing && !topmost { let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+                    if !showing && before { let _ = SetWindowPos(h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
                 }
             }
         }

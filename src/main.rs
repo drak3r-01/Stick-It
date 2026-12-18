@@ -39,8 +39,26 @@ pub struct App {
 
 thread_local! {
     static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
-    /// La prochaine fenêtre créée est-elle une note (pour régler ses attributs winit) ?
+    /// La prochaine fenêtre créée est-elle une note ou un menu (sans bouton dans la barre des tâches) ?
     static NOTE_WINDOW: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Place le sélecteur de couleur du menu sur `rgb` (teinte, saturation, luminosité et code hexadécimal).
+fn set_picker(m: &MenuWindow, rgb: [u8; 3]) {
+    let (h, s, v) = note::rgb_to_hsv(rgb);
+    m.set_hue(h);
+    m.set_sat(s);
+    m.set_val(v);
+    m.set_hex(format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]).into());
+}
+
+/// Crée une fenêtre de note ou de menu. Slint calcule les attributs winit dès la création du composant (pas à `show()`) :
+/// c'est donc là qu'il faut dire que la fenêtre n'a pas de bouton dans la barre des tâches.
+fn popup_window<T>(new: impl FnOnce() -> Result<T, slint::PlatformError>) -> Result<T, slint::PlatformError> {
+    NOTE_WINDOW.with(|f| f.set(true));
+    let w = new();
+    NOTE_WINDOW.with(|f| f.set(false));
+    w
 }
 
 pub fn app() -> Rc<App> { APP.with(|a| a.borrow().clone().expect("application initialisée")) }
@@ -64,12 +82,13 @@ impl App {
             }
             return;
         }
-        let Ok(ui) = NoteWindow::new() else { return };
+        let Ok(ui) = popup_window(NoteWindow::new) else { return };
         let w = Rc::downgrade(nv);
         {
             let mut v = nv.borrow_mut();
             v.note.open = true;
             v.ui = Some(ui.clone_strong());
+            v.os_dark = ui.get_system_dark();
             v.apply_colors();
             ui.set_text_value(v.note.text.as_str().into());
             ui.set_hots(v.hots_model());
@@ -88,6 +107,16 @@ impl App {
         cb!(w, on_scroll_to, |f| { with(w, |v| v.scroll_to(f)); });
         cb!(w, on_hot_clicked, |i| run(w, |v| v.hot_clicked(i as usize)));
         cb!(w, on_command, |c| run(w, |v| v.command(&c)));
+        {
+            let (w, ui) = (w.clone(), ui.as_weak());
+            ui.upgrade().unwrap().on_system_dark_changed(move || {
+                let (w, ui) = (w.clone(), ui.clone());
+                Timer::single_shot(Duration::ZERO, move || {
+                    if let Some(ui) = ui.upgrade() { with(&w, |v| v.set_os_dark(ui.get_system_dark())); }
+                    app().refresh_manager();
+                });
+            });
+        }
         cb!(w, on_geometry_changed, | | { with(w, |v| v.geometry_changed()); });
         {
             let w = w.clone();
@@ -120,7 +149,7 @@ impl App {
             ui.window().on_winit_window_event(move |win, ev| {
                 use winit::event::{Ime, WindowEvent as E};
                 if !styled.get() {
-                    if let Some((color, pinned)) = w.upgrade().and_then(|v| v.try_borrow().ok().map(|v| (v.note.color, v.note.pinned))) {
+                    if let Some((color, pinned)) = w.upgrade().and_then(|v| v.try_borrow().ok().map(|v| (v.paper(), v.note.pinned))) {
                         styled.set(true);
                         win.with_winit_window(|ww| setup_note_window(ww, color, pinned));
                     }
@@ -137,7 +166,9 @@ impl App {
                     E::Ime(_) if renaming => {}
                     E::Focused(f) => {
                         let f = *f;
-                        if f { win.with_winit_window(|ww| ww.set_ime_allowed(true)); }
+                        if f {
+                            win.with_winit_window(|ww| { ww.set_ime_allowed(true); #[cfg(windows)] win::raise_among_notes(ww); });
+                        }
                         let w = w.clone();
                         // Différé : l'événement peut arriver pendant qu'un rappel de la vue est en cours.
                         Timer::single_shot(Duration::ZERO, move || { with(&w, |v| v.set_focused(f)); });
@@ -161,9 +192,7 @@ impl App {
             });
         }
 
-        NOTE_WINDOW.with(|f| f.set(true));
         let _ = ui.show();
-        NOTE_WINDOW.with(|f| f.set(false));
         if let Ok(mut v) = nv.try_borrow_mut() {
             v.focused = focus;
             v.refresh(focus);
@@ -171,23 +200,29 @@ impl App {
         if focus { ui.invoke_focus_text(); }
     }
 
-    /// Ouvre le menu du clic droit à (x, y), en pixels logiques de la fenêtre de la note.
-    fn open_menu(&self, nv: &Rc<RefCell<NoteView>>, x: f32, y: f32) {
-        let Some(nui) = nv.borrow().ui() else { return };
+    /// Ouvre le menu d'une note à (x, y), en pixels logiques de la fenêtre `anchor` (la note, ou le gestionnaire quand
+    /// `compact` : seulement ce qui concerne la note, sans l'édition du texte).
+    fn open_menu(&self, nv: &Rc<RefCell<NoteView>>, anchor: &slint::Window, x: f32, y: f32, compact: bool) {
         let m = &self.menu;
         *self.menu_target.borrow_mut() = Rc::downgrade(nv);
-        m.set_palette_index(nui.get_palette_index());
-        m.set_can_undo(nui.get_can_undo());
-        m.set_can_redo(nui.get_can_redo());
-        m.set_pinned(nui.get_pinned());
+        {
+            let v = nv.borrow();
+            m.set_compact(compact);
+            m.set_note_open(v.ui.is_some());
+            m.set_palette_index(v.palette_index());
+            m.set_pinned(v.note.pinned);
+            if let Some(ui) = &v.ui { m.set_can_undo(ui.get_can_undo()); m.set_can_redo(ui.get_can_redo()); }
+            m.set_picking(false);
+            set_picker(m, v.paper());
+        }
         let (w, h) = (240.0, m.get_content_h());
         m.window().set_size(slint::LogicalSize::new(w, h));
-        // Position à l'écran, ramenée dans l'écran de la note.
-        let sf = nui.window().scale_factor();
-        let p = nui.window().position();
+        // Position à l'écran, ramenée dans l'écran de la fenêtre d'origine.
+        let sf = anchor.scale_factor();
+        let p = anchor.position();
         let (mw, mh) = ((w * sf).round() as i32, (h * sf).round() as i32);
         let (mut ox, mut oy) = (p.x + (x * sf) as i32, p.y + (y * sf) as i32);
-        if let Some((sx, sy, sw, sh)) = nui.window().with_winit_window(|ww| ww.current_monitor().map(|mon| (mon.position().x, mon.position().y, mon.size().width as i32, mon.size().height as i32))).flatten() {
+        if let Some((sx, sy, sw, sh)) = anchor.with_winit_window(|ww| ww.current_monitor().map(|mon| (mon.position().x, mon.position().y, mon.size().width as i32, mon.size().height as i32))).flatten() {
             ox = ox.min(sx + sw - mw).max(sx);
             oy = oy.min(sy + sh - mh).max(sy);
         }
@@ -208,37 +243,54 @@ impl App {
             let _ = win;
             EventResult::Propagate
         });
-        NOTE_WINDOW.with(|f| f.set(true));
         let _ = m.show();
-        NOTE_WINDOW.with(|f| f.set(false));
         m.window().with_winit_window(|ww| ww.focus_window());
         m.invoke_focus_menu();
     }
 
     fn close_menu(&self) { let _ = self.menu.hide(); }
 
+    /// Couleur personnalisée choisie dans le sélecteur : appliquée tout de suite à la note, sans fermer le menu.
+    fn menu_pick(&self, c: [u8; 3]) {
+        self.menu.set_hex(format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]).into());
+        let w = self.menu_target.borrow().clone();
+        run(&w, |v| v.command(&format!("color-rgb:{:02X}{:02X}{:02X}", c[0], c[1], c[2])));
+        self.menu.set_palette_index(7);
+    }
+
+    /// Affiche ou masque la fenêtre d'une note.
+    fn toggle_open(&self, nv: &Rc<RefCell<NoteView>>) {
+        if nv.borrow().ui.is_some() { self.close_note(nv) } else { self.open_window(nv, false); self.refresh_manager(); }
+    }
+
     /// Commande choisie dans le menu : on le ferme, on rend le focus à la note, puis on l'exécute.
     fn menu_command(&self, c: slint::SharedString) {
         self.close_menu();
         let w = self.menu_target.borrow().clone();
+        let compact = self.menu.get_compact();
         Timer::single_shot(Duration::ZERO, move || {
             let Some(nv) = w.upgrade() else { return };
-            let Some(ui) = nv.borrow().ui() else { return };
-            ui.window().with_winit_window(|ww| ww.focus_window());
-            if c == "rename" { ui.invoke_start_rename(); } else { run(&w, |v| v.command(&c)); }
+            if c == "rename" && compact { app().manager.set_renaming_id(nv.borrow().note.id.as_str().into()); return; }
+            if c == "toggle-open" { app().toggle_open(&nv); return; }
+            if let Some(ui) = nv.borrow().ui() {
+                ui.window().with_winit_window(|ww| ww.focus_window());
+                if c == "rename" { ui.invoke_start_rename(); return; }
+            }
+            run(&w, |v| v.command(&c));
         });
     }
 
     pub fn new_note(&self, near: Option<&Rc<RefCell<NoteView>>>) {
-        let (pos, color) = match near {
-            Some(n) => { let n = n.borrow(); (n.note.pos.map(|p| [p[0] + 28.0, p[1] + 28.0]), n.note.color) }
+        let (pos, color, system) = match near {
+            Some(n) => { let n = n.borrow(); (n.note.pos.map(|p| [p[0] + 28.0, p[1] + 28.0]), n.note.color, n.note.system) }
             None => {
                 let k = self.cascade.get();
                 self.cascade.set((k + 1) % 8);
-                (Some([140.0 + 28.0 * k as f32, 120.0 + 28.0 * k as f32]), store::PALETTE[0])
+                (Some([140.0 + 28.0 * k as f32, 120.0 + 28.0 * k as f32]), store::PALETTE[0], false)
             }
         };
         let mut n = store::Note::new("", color, pos);
+        n.system = system;
         let _ = n.save(&self.dir.borrow());
         let nv = NoteView::new(n);
         self.notes.borrow_mut().insert(0, nv.clone());
@@ -326,11 +378,12 @@ impl App {
             let n = n.try_borrow().ok()?;
             let text = if n.ui.is_some() { n.doc.text() } else { n.note.text.clone() };
             let probe = store::Note { text, title: n.note.title.clone(), ..store::Note::new("", n.note.color, None) };
+            let dark = self.manager.get_system_dark();
             (q.is_empty() || probe.text.to_lowercase().contains(&q) || probe.title.to_lowercase().contains(&q)).then(|| NoteItem {
                 id: n.note.id.as_str().into(),
                 title: probe.title().into(),
                 preview: probe.preview().into(),
-                color: note::color(n.note.color),
+                color: note::color(n.note.paper(dark)),
                 open: n.ui.is_some(),
             })
         }).collect();
@@ -376,10 +429,10 @@ fn act_on(w: &std::rc::Weak<RefCell<NoteView>>, act: Act) {
     let a = app();
     let ui = nv.borrow().ui();
     match act {
-        Act::Context(x, y) => if let Some(ui) = ui { a.open_menu(&nv, x, y + ui.get_header_h()) },
+        Act::Context(x, y) => if let Some(ui) = ui { a.open_menu(&nv, ui.window(), x, y + ui.get_header_h(), false) },
         Act::FormatMenu | Act::MoreMenu => if let Some(ui) = ui {
             let w = ui.window().size().to_logical(ui.window().scale_factor()).width;
-            a.open_menu(&nv, w - if matches!(act, Act::FormatMenu) { 150.0 } else { 90.0 }, ui.get_header_h() - 2.0)
+            a.open_menu(&nv, ui.window(), w - if matches!(act, Act::FormatMenu) { 150.0 } else { 90.0 }, ui.get_header_h() - 2.0, false)
         },
         Act::New => a.new_note(Some(&nv)),
         Act::Close => a.close_note(&nv),
@@ -422,7 +475,7 @@ fn main() {
     loaded.reverse(); // les plus récentes d'abord dans la liste
     let manager = Manager::new().expect("fenêtre principale");
     let manager_model = Rc::new(VecModel::default());
-    let menu = MenuWindow::new().expect("fenêtre du menu");
+    let menu = popup_window(MenuWindow::new).expect("fenêtre du menu");
     menu.set_swatches(ModelRc::new(VecModel::from(store::PALETTE.iter().map(|c| note::color(*c)).collect::<Vec<_>>())));
     manager.set_notes(ModelRc::from(manager_model.clone()));
     manager.set_can_pick_folder(cfg!(windows));
@@ -448,15 +501,30 @@ fn main() {
 
     application.menu.on_dismiss(|| app().close_menu());
     application.menu.on_command(|c| app().menu_command(c));
+    application.menu.on_picking_changed(|| {
+        // Le sélecteur de couleur est plus haut que le menu compact : la fenêtre s'agrandit le temps du choix.
+        let m = &app().menu;
+        let h = if m.get_picking() { m.get_content_h().max(m.get_picker_h()) } else { m.get_content_h() };
+        m.window().set_size(slint::LogicalSize::new(240.0, h));
+    });
+    application.menu.on_pick(|c| app().menu_pick([c.red(), c.green(), c.blue()]));
+    application.menu.on_hex_entered(|t| {
+        if let Some(rgb) = store::parse_hex(t.trim()) { let a = app(); set_picker(&a.menu, rgb); a.menu_pick(rgb); }
+    });
     let m = &application.manager;
     m.on_new_note(|| app().new_note(None));
     m.on_open_note(|id| { let a = app(); if let Some(nv) = a.find(&id) { a.open_window(&nv, true); a.refresh_manager(); } });
-    m.on_toggle_note(|id| {
+    m.on_toggle_note(|id| { let a = app(); if let Some(nv) = a.find(&id) { a.toggle_open(&nv); } });
+    m.on_context_note(|id, x, y| { let a = app(); if let Some(nv) = a.find(&id) { a.open_menu(&nv, a.manager.window(), x, y, true); } });
+    m.on_rename_note(|id, name| {
         let a = app();
-        let Some(nv) = a.find(&id) else { return };
-        let open = nv.borrow().ui.is_some();
-        if open { a.close_note(&nv) } else { a.open_window(&nv, false); a.refresh_manager(); }
+        // Validé puis perdu le focus : le second appel ne fait rien.
+        if a.manager.get_renaming_id() != id { return; }
+        a.manager.set_renaming_id("".into());
+        if let Some(nv) = a.find(&id) { nv.borrow_mut().set_title(&name); }
+        a.refresh_manager();
     });
+    m.on_cancel_rename(|| app().manager.set_renaming_id("".into()));
     m.on_trash_note(|id| { let a = app(); if let Some(nv) = a.find(&id) { a.trash(&nv); } });
     m.on_undo_trash(|| app().undo_trash());
     m.on_search(|_| app().refresh_manager());
