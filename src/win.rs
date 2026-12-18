@@ -33,6 +33,8 @@ thread_local! {
     /// Fenêtres de notes : (poignée, posée sur le bureau ?).
     static NOTES: RefCell<Vec<(isize, bool)>> = const { RefCell::new(Vec::new()) };
     static WATCHING: Cell<bool> = const { Cell::new(false) };
+    /// Fenêtre du menu du clic droit : doit rester au-dessus des notes quand elles passent devant le bureau.
+    static MENU: Cell<isize> = const { Cell::new(0) };
 }
 /// Propriétaire invisible de toutes les notes : une fenêtre possédée n'a jamais de bouton dans la barre des tâches
 /// ni d'entrée dans Alt+Tab, quoi que fasse le shell. Posé au fond pour que les notes (au-dessus de lui) restent sous les applications.
@@ -86,7 +88,7 @@ pub fn style_popup(win: &winit::window::Window) {
     use winit::platform::windows::{CornerPreference, WindowExtWindows};
     win.set_undecorated_shadow(true);
     win.set_corner_preference(CornerPreference::Round);
-    if let Some(h) = hwnd(win) { unsafe { tool_window(h) } }
+    if let Some(h) = hwnd(win) { MENU.with(|m| m.set(h.0 as isize)); unsafe { tool_window(h) } }
 }
 
 pub fn set_border(win: &winit::window::Window, border: [u8; 3]) {
@@ -162,6 +164,8 @@ fn refresh_desktop() {
             }
         }
     });
+    let menu = HWND(MENU.with(|m| m.get()) as *mut _);
+    unsafe { if IsWindow(Some(menu)).as_bool() && IsWindowVisible(menu).as_bool() { let _ = SetWindowPos(menu, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
 }
 
 /// Reste-t-il une fenêtre d'application visible (de celles qui ont un bouton dans la barre des tâches) ?
