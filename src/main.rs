@@ -2,6 +2,8 @@
 //! Stick-It : post-it de bureau avec markdown en direct. Interface Slint en rendu logiciel (sans GPU),
 //! éditeur de texte maison (`editor`, `text`, `note`).
 mod editor;
+#[cfg(windows)]
+mod emoji_win;
 mod md;
 mod note;
 mod store;
