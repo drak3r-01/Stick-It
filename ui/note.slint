@@ -87,6 +87,10 @@ export component NoteWindow inherits Window {
     property <length> title-w: max(40px, root.width - self.title-x - ((root.hovered || root.active || root.renaming) ? 168px : 14px));
     changed width => { root.geometry-changed(); }
     changed height => { root.geometry-changed(); }
+    // Échelle de l'écran : le texte est redessiné à la nouvelle échelle avant l'image suivante (sinon une image
+    // étirée, floue, s'affiche un instant).
+    out property <float> scale: 1px / 1phx;
+    changed scale => { root.geometry-changed(); }
 
     fs := FocusScope {
         accessible-role: text-input;

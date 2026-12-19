@@ -30,6 +30,9 @@ pub struct App {
     /// Menu du clic droit (une seule fenêtre, réutilisée) et la note qu'il vise.
     menu: MenuWindow,
     menu_target: RefCell<std::rc::Weak<RefCell<NoteView>>>,
+    /// Dernière fermeture du menu : (quand, note visée, position demandée), pour qu'un second clic sur le bouton le ferme.
+    menu_closed: Cell<Option<(std::time::Instant, *const RefCell<NoteView>, (i32, i32))>>,
+    menu_at: Cell<(i32, i32)>,
     trashed: RefCell<Option<store::Note>>,
     toast_timer: Timer,
     cascade: Cell<u32>,
@@ -173,7 +176,11 @@ impl App {
                         }
                         let w = w.clone();
                         // Différé : l'événement peut arriver pendant qu'un rappel de la vue est en cours.
-                        Timer::single_shot(Duration::ZERO, move || { with(&w, |v| v.set_focused(f)); });
+                        Timer::single_shot(Duration::ZERO, move || {
+                            // Son menu est ouvert : la note reste active (sélection, marqueurs, boutons) jusqu'à sa fermeture.
+                            if !f && app().menu_holds(&w) { return; }
+                            with(&w, |v| v.set_focused(f));
+                        });
                     }
                     E::Moved(p) => {
                         let l = p.to_logical::<f32>(win.scale_factor() as f64);
@@ -206,6 +213,18 @@ impl App {
     /// `compact` : seulement ce qui concerne la note, sans l'édition du texte).
     fn open_menu(&self, nv: &Rc<RefCell<NoteView>>, anchor: &slint::Window, x: f32, y: f32, compact: bool) {
         let m = &self.menu;
+        // Second clic au même endroit (bouton ⋯ ou Aa) : le menu se ferme au lieu de se rouvrir. Le clic lui a déjà
+        // retiré le focus, il est donc fermé ou sur le point de l'être.
+        let at = ((x * 4.0) as i32, (y * 4.0) as i32);
+        let same = |p: *const RefCell<NoteView>, a: (i32, i32)| std::ptr::eq(p, Rc::as_ptr(nv)) && a == at;
+        if m.window().is_visible() && same(self.menu_target.borrow().as_ptr(), self.menu_at.get()) {
+            self.close_menu();
+            return;
+        }
+        if let Some((t, p, a)) = self.menu_closed.take() {
+            if t.elapsed() < Duration::from_millis(300) && same(p, a) { return; }
+        }
+        self.menu_at.set(at);
         *self.menu_target.borrow_mut() = Rc::downgrade(nv);
         {
             let v = nv.borrow();
@@ -239,7 +258,7 @@ impl App {
                     #[cfg(windows)]
                     win.with_winit_window(win::style_popup);
                 }
-                E::Focused(false) if seen.get() => { Timer::single_shot(Duration::ZERO, || app().close_menu()); }
+                E::Focused(false) if seen.get() => { Timer::single_shot(Duration::ZERO, || { let a = app(); if a.menu.window().is_visible() { a.close_menu(); } }); }
                 _ => {}
             }
             let _ = win;
@@ -250,7 +269,35 @@ impl App {
         m.invoke_focus_menu();
     }
 
-    fn close_menu(&self) { let _ = self.menu.hide(); }
+    /// Ferme le menu ; la note qu'il gardait active redevient inactive si elle n'a pas repris le focus.
+    fn close_menu(&self) {
+        self.hide_menu();
+        let w = self.menu_target.borrow().clone();
+        Timer::single_shot(Duration::ZERO, move || {
+            let focus = w.upgrade().and_then(|nv| nv.borrow().ui()).and_then(|ui| ui.window().with_winit_window(|ww| ww.has_focus()));
+            if focus == Some(false) { with(&w, |v| v.set_focused(false)); }
+        });
+    }
+
+    fn hide_menu(&self) {
+        if !self.menu.window().is_visible() { return; }
+        let _ = self.menu.hide();
+        self.menu_closed.set(Some((std::time::Instant::now(), self.menu_target.borrow().as_ptr(), self.menu_at.get())));
+    }
+
+    /// Le menu ouvert sur la note `w` (pas depuis le gestionnaire).
+    fn menu_holds(&self, w: &std::rc::Weak<RefCell<NoteView>>) -> bool {
+        self.menu.window().is_visible() && !self.menu.get_compact() && self.menu_target.borrow().ptr_eq(w)
+    }
+
+    /// Échap ou « Terminé » : le menu se ferme et la note reprend le focus.
+    fn dismiss_menu(&self) {
+        self.hide_menu();
+        if self.menu.get_compact() { return; }
+        if let Some(ui) = self.menu_target.borrow().upgrade().and_then(|nv| nv.borrow().ui()) {
+            ui.window().with_winit_window(|ww| ww.focus_window());
+        }
+    }
 
     /// Couleur personnalisée choisie dans le sélecteur : appliquée tout de suite à la note, sans fermer le menu.
     fn menu_pick(&self, c: [u8; 3]) {
@@ -267,7 +314,8 @@ impl App {
 
     /// Commande choisie dans le menu : on le ferme, on rend le focus à la note, puis on l'exécute.
     fn menu_command(&self, c: slint::SharedString) {
-        self.close_menu();
+        // La note reprend le focus juste après (ou la commande la ferme) : pas de passage par « inactive ».
+        self.hide_menu();
         let w = self.menu_target.borrow().clone();
         let compact = self.menu.get_compact();
         Timer::single_shot(Duration::ZERO, move || {
@@ -361,8 +409,9 @@ impl App {
     }
 
     fn show_manager(&self) {
+        // Liste à jour avant l'affichage : pas d'image de l'ancienne liste.
+        self.fill_manager();
         let _ = self.manager.show();
-        self.refresh_manager();
         self.manager.window().with_winit_window(|w| { w.set_minimized(false); w.focus_window(); });
     }
 
@@ -374,7 +423,10 @@ impl App {
 
     /// Met à jour la liste du gestionnaire (si elle est visible).
     pub fn refresh_manager(&self) {
-        if !self.manager.window().is_visible() { return; }
+        if self.manager.window().is_visible() { self.fill_manager(); }
+    }
+
+    fn fill_manager(&self) {
         let q = self.manager.get_query().to_lowercase();
         let items: Vec<NoteItem> = self.notes.borrow().iter().filter_map(|n| {
             let n = n.try_borrow().ok()?;
@@ -459,7 +511,7 @@ fn main() {
             #[cfg(windows)]
             {
                 use winit::platform::windows::WindowAttributesExtWindows;
-                let attrs = attrs.with_skip_taskbar(true);
+                let attrs = attrs.with_skip_taskbar(true).with_class_name(win::POPUP_CLASS);
                 if kind == 1 { attrs.with_owner_window(win::owner()) } else { attrs }
             }
             #[cfg(not(windows))]
@@ -467,6 +519,8 @@ fn main() {
         })
         .select();
     if let Err(e) = selected { eprintln!("Stick-It : {e}"); return; }
+    #[cfg(windows)]
+    win::hide_until_painted();
 
     let dir = store::notes_dir();
     let mut loaded = store::load_dir(&dir);
@@ -491,6 +545,8 @@ fn main() {
         manager_model,
         menu,
         menu_target: RefCell::new(std::rc::Weak::new()),
+        menu_closed: Cell::new(None),
+        menu_at: Cell::new((0, 0)),
         trashed: RefCell::new(None),
         toast_timer: Timer::default(),
         cascade: Cell::new(0),
@@ -503,7 +559,7 @@ fn main() {
     });
     APP.with(|a| *a.borrow_mut() = Some(application.clone()));
 
-    application.menu.on_dismiss(|| app().close_menu());
+    application.menu.on_dismiss(|| app().dismiss_menu());
     application.menu.on_command(|c| app().menu_command(c));
     application.menu.on_picking_changed(|| {
         // Le sélecteur de couleur est plus haut que le menu compact : la fenêtre s'agrandit le temps du choix.
