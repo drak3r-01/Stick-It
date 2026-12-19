@@ -49,11 +49,26 @@ export component MenuWindow inherits Window {
     in property <bool> can-undo;
     in property <bool> can-redo;
     in property <bool> pinned;
+    // Menu ouvert depuis le gestionnaire : seulement ce qui concerne la note (pas l'édition du texte).
+    in property <bool> compact;
+    in property <bool> note-open;
+    // Sélecteur de couleur personnalisée (teinte, saturation, luminosité) et son code hexadécimal.
+    in-out property <bool> picking;
+    in-out property <float> hue: 40;
+    in-out property <float> sat: 0.5;
+    in-out property <float> val: 1;
+    in-out property <string> hex;
     out property <length> content-h: lay.preferred-height;
 
     callback command(string);
+    callback pick(color);
+    callback hex-entered(string);
+    callback picking-changed();
+    out property <length> picker-h: 310px;
+    changed picking => { root.picking-changed(); }
     callback dismiss();
     public function focus-menu() { fs.focus(); }
+    function changed-color() { root.pick(Colors.hsv(root.hue, root.sat, root.val, 1)); }
 
     fs := FocusScope {
         key-pressed(e) => {
@@ -61,8 +76,9 @@ export component MenuWindow inherits Window {
             reject
         }
         lay := VerticalLayout {
+            visible: !root.picking;
             padding: 8px; spacing: 0px;
-            // Couleur du papier.
+            // Couleur du papier : 6 pastels, « Système » (clair ou sombre selon Windows) et couleur personnalisée.
             HorizontalLayout {
                 height: 30px; spacing: 6px; alignment: center;
                 for c[i] in root.swatches: Rectangle {
@@ -73,7 +89,25 @@ export component MenuWindow inherits Window {
                     accessible-action-default => { root.command("color:" + i); }
                     TouchArea { clicked => { root.command("color:" + i); } }
                 }
+                Rectangle {
+                    width: 22px; height: 22px; y: 4px; border-radius: 11px; clip: true;
+                    accessible-role: button; accessible-label: "Couleur du système";
+                    accessible-action-default => { root.command("color:system"); }
+                    Rectangle { x: 0px; width: 11px; background: #f8f8f6; }
+                    Rectangle { x: 11px; width: 11px; background: #1e1f24; }
+                    Rectangle { border-radius: 11px; border-width: root.palette-index == 6 ? 2px : 1px; border-color: root.palette-index == 6 ? #ffffff : #ffffff30; }
+                    TouchArea { clicked => { root.command("color:system"); } }
+                }
+                Rectangle {
+                    width: 22px; height: 22px; y: 4px; border-radius: 11px; clip: true;
+                    background: @conic-gradient(#ff3b30 0deg, #ffcc00 60deg, #34c759 120deg, #32ade6 200deg, #af52de 280deg, #ff3b30 360deg);
+                    accessible-role: button; accessible-label: "Couleur personnalisée";
+                    accessible-action-default => { root.picking = true; }
+                    Rectangle { border-radius: 11px; border-width: root.palette-index == 7 ? 2px : 1px; border-color: root.palette-index == 7 ? #ffffff : #ffffff30; }
+                    TouchArea { clicked => { root.picking = true; } }
+                }
             }
+            if !root.compact: VerticalLayout {
             // Taille du texte.
             HorizontalLayout {
                 height: 28px; spacing: 4px;
@@ -131,14 +165,63 @@ export component MenuWindow inherits Window {
                 Cell { label: "Numérotée"; clicked => { root.command("numbered"); } }
             }
             Sep { }
+            }
             Item { label: "Renommer…"; keys: "F2"; clicked => { root.command("rename"); } }
             Item { label: root.pinned ? "Ne plus garder au premier plan" : "Garder au premier plan"; clicked => { root.command("toggle-pin"); } }
             Sep { }
-            Item { label: "Nouvelle note"; keys: "Ctrl+N"; clicked => { root.command("new"); } }
-            Item { label: "Toutes les notes…"; clicked => { root.command("manager"); } }
+            if root.compact: Item { label: root.note-open ? "Masquer la note" : "Afficher la note"; clicked => { root.command("toggle-open"); } }
+            if !root.compact: Item { label: "Nouvelle note"; keys: "Ctrl+N"; clicked => { root.command("new"); } }
+            if !root.compact: Item { label: "Toutes les notes…"; clicked => { root.command("manager"); } }
             Sep { }
-            Item { label: "Fermer la note"; keys: "Ctrl+W"; clicked => { root.command("close"); } }
+            if !root.compact: Item { label: "Fermer la note"; keys: "Ctrl+W"; clicked => { root.command("close"); } }
             Item { label: "Placer dans la corbeille"; danger: true; clicked => { root.command("delete"); } }
+        }
+        // Sélecteur de couleur personnalisée.
+        if root.picking: Rectangle {
+            width: root.width; height: root.height;
+            Text { x: 12px; y: 10px; text: "Couleur personnalisée"; color: #f5f5f7; font-size: 13px; font-weight: 600; }
+            // Saturation (horizontal) et luminosité (vertical) pour la teinte choisie.
+            Rectangle {
+                x: 8px; y: 38px; width: root.width - 16px; height: 160px; border-radius: 8px; clip: true;
+                background: Colors.hsv(root.hue, 1, 1, 1);
+                Rectangle { background: @linear-gradient(90deg, #ffffff 0%, #ffffff00 100%); }
+                Rectangle { background: @linear-gradient(180deg, #00000000 0%, #000000 100%); }
+                Rectangle {
+                    x: root.sat * parent.width - 7px; y: (1 - root.val) * parent.height - 7px; width: 14px; height: 14px; border-radius: 7px;
+                    border-width: 2px; border-color: #ffffff; background: transparent;
+                }
+                TouchArea {
+                    pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.sat = clamp(self.mouse-x / self.width, 0, 1); root.val = 1 - clamp(self.mouse-y / self.height, 0, 1); root.changed-color(); } }
+                    moved => { if (self.pressed) { root.sat = clamp(self.mouse-x / self.width, 0, 1); root.val = 1 - clamp(self.mouse-y / self.height, 0, 1); root.changed-color(); } }
+                }
+            }
+            // Teinte.
+            Rectangle {
+                x: 8px; y: 208px; width: root.width - 16px; height: 16px; border-radius: 8px; clip: true;
+                background: @linear-gradient(90deg, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%);
+                Rectangle {
+                    x: root.hue / 360 * (parent.width - 16px); y: 0px; width: 16px; height: 16px; border-radius: 8px;
+                    border-width: 2px; border-color: #ffffff; background: Colors.hsv(root.hue, 1, 1, 1);
+                }
+                TouchArea {
+                    pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.hue = clamp(self.mouse-x / self.width, 0, 1) * 360; root.changed-color(); } }
+                    moved => { if (self.pressed) { root.hue = clamp(self.mouse-x / self.width, 0, 1) * 360; root.changed-color(); } }
+                }
+            }
+            // Aperçu et code hexadécimal.
+            Rectangle { x: 8px; y: 238px; width: 28px; height: 28px; border-radius: 14px; background: Colors.hsv(root.hue, root.sat, root.val, 1); border-width: 1px; border-color: #ffffff40; }
+            Rectangle {
+                x: 44px; y: 238px; width: root.width - 52px; height: 28px; border-radius: 7px; background: #ffffff14;
+                border-width: hex-in.has-focus ? 1.5px : 0px; border-color: #0a84ff;
+                hex-in := TextInput {
+                    x: 10px; width: parent.width - 20px; height: parent.height; vertical-alignment: center;
+                    font-size: 13px; color: #f5f5f7; text <=> root.hex; single-line: true;
+                    selection-background-color: #0a84ff80;
+                    accepted => { root.hex-entered(self.text); }
+                    key-pressed(e) => { if (e.text == Key.Escape) { root.picking = false; return accept; } reject }
+                }
+            }
+            Item { x: 4px; y: root.height - 36px; width: root.width - 8px; label: "Terminé"; clicked => { root.dismiss(); } }
         }
     }
 }

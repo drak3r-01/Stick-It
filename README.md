@@ -11,7 +11,7 @@ Post-it de bureau pour Windows, avec markdown en direct. Interface **Slint** en 
 - **Markdown en direct** façon Obsidian : les marqueurs sont masqués, visibles seulement sur les lignes en cours d'édition. `# titres`, `**gras**`, `*italique*`, `++souligné++`, `~~barré~~`, `==surligné==`, `` `code` ``, blocs ```` ``` ````, listes à puces, numérotées et imbriquées, `- [ ]` cases à cocher (clic pour cocher), `>` citations, `---`, liens `[texte](url)` et adresses nues (clic pour ouvrir).
 - **Barre de format contextuelle** au-dessus de la sélection ; menu du clic droit personnalisé (couleur, taille, format, paragraphes, premier plan, nom), ouvert aussi par « Aa » et ⋯.
 - **Emojis en couleur** (Noto Color Emoji 2D, Unicode 18) : séquences, drapeaux et teintes de peau comptent pour un seul caractère (curseur, suppression, sélection). Les autres symboles et les écritures asiatiques passent par les polices de Windows.
-- **Couleurs** : jaune, rose, bleu, vert, lavande, pêche, gris, graphite. Le curseur, la sélection et les cases prennent la teinte de la note.
+- **Couleurs** : six pastels, « Système » (clair ou très foncé selon le thème de Windows, il suit le changement en direct) et une couleur personnalisée (sélecteur teinte/saturation + code hexadécimal). Le gestionnaire a aussi son clic droit (couleur, renommer sur place, premier plan, masquer, corbeille). Le curseur, la sélection et les cases prennent la teinte de la note.
 
 ## Éditeur
 Écrit pour Stick-It (`src/editor.rs`, `src/text.rs`, `src/note.rs`) :
