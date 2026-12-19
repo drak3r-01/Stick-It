@@ -243,11 +243,12 @@ impl App {
             m.set_note_open(v.ui.is_some());
             m.set_palette_index(v.palette_index());
             m.set_pinned(v.note.pinned);
+            m.set_text_size(v.note.font.round() as i32);
             if let Some(ui) = &v.ui { m.set_can_undo(ui.get_can_undo()); m.set_can_redo(ui.get_can_redo()); }
             m.set_picking(false);
             set_picker(m, v.paper());
         }
-        let (w, h) = (240.0, m.get_content_h());
+        let (w, h) = (m.get_menu_w(), m.get_content_h());
         m.window().set_size(slint::LogicalSize::new(w, h));
         // Position à l'écran, ramenée dans l'écran de la fenêtre d'origine.
         let sf = anchor.scale_factor();
@@ -325,6 +326,13 @@ impl App {
 
     /// Commande choisie dans le menu : on le ferme, on rend le focus à la note, puis on l'exécute.
     fn menu_command(&self, c: slint::SharedString) {
+        // Taille du texte : le menu reste ouvert pour enchaîner les clics.
+        if matches!(c.as_str(), "smaller" | "bigger" | "default-size") {
+            let w = self.menu_target.borrow().clone();
+            run(&w, |v| v.command(&c));
+            if let Some(nv) = w.upgrade() { self.menu.set_text_size(nv.borrow().note.font.round() as i32); }
+            return;
+        }
         // La note reprend le focus juste après (ou la commande la ferme) : pas de passage par « inactive ».
         self.hide_menu();
         let w = self.menu_target.borrow().clone();
@@ -583,7 +591,7 @@ fn main() {
         // Le sélecteur de couleur est plus haut que le menu compact : la fenêtre s'agrandit le temps du choix.
         let m = &app().menu;
         let h = if m.get_picking() { m.get_content_h().max(m.get_picker_h()) } else { m.get_content_h() };
-        m.window().set_size(slint::LogicalSize::new(240.0, h));
+        m.window().set_size(slint::LogicalSize::new(m.get_menu_w(), h));
     });
     application.menu.on_pick(|c| app().menu_pick([c.red(), c.green(), c.blue()]));
     application.menu.on_hex_entered(|t| {
