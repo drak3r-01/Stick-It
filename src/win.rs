@@ -15,7 +15,7 @@ use windows::Win32::UI::Shell::{
     SetWindowSubclass, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateWindowExW, GetQueueStatus, QS_PAINT, EVENT_SYSTEM_FOREGROUND, HCBT_CREATEWND, KillTimer, SetTimer, SetWindowsHookExW, WH_CBT, WM_PAINT,
+    CallNextHookEx, CreateWindowExW, EVENT_SYSTEM_FOREGROUND, HCBT_CREATEWND, KillTimer, SetTimer, SetWindowsHookExW, WH_CBT, WM_PAINT,
     WM_SHOWWINDOW, WM_TIMER, EnumWindows, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
     IsIconic, IsWindow, IsWindowVisible, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
@@ -105,10 +105,9 @@ unsafe extern "system" fn cloak_until_paint(h: HWND, msg: u32, wp: WPARAM, lp: L
             // Slint dessine pendant WM_PAINT : l'image est prête quand il se termine.
             WM_PAINT => {
                 let r = DefSubclassProc(h, msg, wp, lp);
-                // Dessin remis à plus tard par winit (WM_PAINT reçu pendant un autre traitement) : on attend le suivant.
-                let pending = (GetQueueStatus(QS_PAINT) >> 16) & QS_PAINT.0 != 0;
-                crate::note::trace(format_args!("WM_PAINT {:?} (dessin en attente : {pending})", h.0));
-                if !pending && KillTimer(Some(h), UNCLOAK_TIMER).is_ok() { cloak(h, false); crate::note::trace(format_args!("démasquée {:?}", h.0)); }
+                // (winit dessine pendant WM_PAINT, sauf s'il le reçoit au milieu d'un autre traitement : cas rare où la
+                // fenêtre réapparaît comme avant, sans attendre.)
+                if KillTimer(Some(h), UNCLOAK_TIMER).is_ok() { cloak(h, false); crate::note::trace(format_args!("démasquée {:?}", h.0)); }
                 return r;
             }
             WM_TIMER if wp.0 == UNCLOAK_TIMER => {
