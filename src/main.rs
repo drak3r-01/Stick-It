@@ -93,6 +93,7 @@ impl App {
             v.apply_colors();
             ui.set_text_value(v.note.text.as_str().into());
             ui.set_hots(v.hots_model());
+            ui.set_tiles(v.tiles_model());
             ui.window().set_size(slint::LogicalSize::new(v.note.size[0], v.note.size[1]));
             if let Some(p) = v.note.pos { ui.window().set_position(slint::LogicalPosition::new(p[0], p[1])); }
         }

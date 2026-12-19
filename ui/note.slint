@@ -4,6 +4,8 @@ import { Palette } from "std-widgets.slint";
 import { FmtButton, IconButton, Icons, Tip } from "common.slint";
 
 export struct Hot { x: length, y: length, w: length, h: length, kind: int, id: int }
+// Image d'une ligne de texte (ou de sa partie visible), placée sous le bandeau.
+export struct Tile { y: length, h: length, img: image }
 
 export component NoteWindow inherits Window {
     no-frame: true;
@@ -21,8 +23,8 @@ export component NoteWindow inherits Window {
     in property <color> ink: #1d1d1f;
     in property <color> accent: #b38f00;
     in property <bool> dark-paper: false;
-    // Texte rendu (zone sous le bandeau, en pixels physiques).
-    in property <image> page;
+    // Texte rendu, ligne par ligne (pixels physiques).
+    in property <[Tile]> tiles;
     in property <length> caret-x;
     in property <length> caret-y;
     in property <length> caret-h: 20px;
@@ -101,11 +103,15 @@ export component NoteWindow inherits Window {
         }
 
         // Texte.
-        Image {
+        Rectangle {
             x: 0; y: root.header-h;
             width: root.width; height: root.height - root.header-h;
-            source: root.page;
-            image-rendering: pixelated;
+            clip: true;
+            for t in root.tiles: Image {
+                x: 0; y: t.y; width: root.width; height: t.h;
+                source: t.img;
+                image-rendering: pixelated;
+            }
         }
         // Zone de texte : le clic droit ouvre le menu (fenêtre `MenuWindow`).
         Rectangle {
