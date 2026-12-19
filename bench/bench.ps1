@@ -274,7 +274,10 @@ function TestBureau($tag) {
   (New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 3
   $r["${tag}_visible_apres_toggledesktop"] = NoteVisible 550 250
   Write-Host "Ordre Z après ToggleDesktop ($tag) :"; Write-Host ([M]::ZOrder(550, 250)); Shot "9b-$tag-bureau-com"
+  # Rafale : les notes doivent passer derrière le Bloc-notes dès sa restauration, sans délai visible.
+  if ($tag -eq "avec") { BurstStart 380 60 340 340 1500 }
   (New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 3
+  if ($tag -eq "avec") { BurstSave "restauration" }
   $r["${tag}_cachee_apres_restauration"] = -not (NoteVisible 550 250)
   Shot "9c-$tag-restaure-com"
   [M]::WinD(); Start-Sleep 3
