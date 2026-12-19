@@ -91,7 +91,11 @@ pub fn style_popup(win: &winit::window::Window) {
     use winit::platform::windows::{CornerPreference, WindowExtWindows};
     win.set_undecorated_shadow(true);
     win.set_corner_preference(CornerPreference::Round);
-    if let Some(h) = hwnd(win) { MENU.with(|m| m.set(h.0 as isize)); unsafe { tool_window(h) } }
+    if let Some(h) = hwnd(win) {
+        MENU.with(|m| m.set(h.0 as isize));
+        // Le menu passe devant les notes, qu'elles soient posées au fond ou TOPMOST (bureau affiché).
+        unsafe { tool_window(h); let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+    }
 }
 
 pub fn set_border(win: &winit::window::Window, border: [u8; 3]) {
