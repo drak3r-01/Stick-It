@@ -65,6 +65,17 @@ fn popup_window<T>(kind: u8, new: impl FnOnce() -> Result<T, slint::PlatformErro
     w
 }
 
+/// Lien cliqué dans une note : seulement le web et le courriel. Un lien vers `cmd.exe`, `file:` ou un autre protocole
+/// lancerait un programme d'un simple clic (une note peut venir d'ailleurs).
+fn web_link(u: &str) -> Option<String> {
+    let u = u.trim();
+    let lower = u.to_ascii_lowercase();
+    if ["https://", "http://", "mailto:"].iter().any(|s| lower.starts_with(s)) { return Some(u.to_string()); }
+    // `[site](exemple.fr)` : adresse sans protocole.
+    let host = lower.split(['/', '?', '#']).next().unwrap_or("");
+    (host.contains('.') && !host.contains(['\\', ':', ' ']) && host.chars().all(|c| c.is_alphanumeric() || "-._".contains(c))).then(|| format!("https://{u}"))
+}
+
 pub fn app() -> Rc<App> { APP.with(|a| a.borrow().clone().expect("application initialisée")) }
 
 fn open_url(u: &str) {
@@ -448,14 +459,21 @@ impl App {
 
     #[cfg_attr(not(windows), allow(dead_code))]
     fn change_dir(&self, new: PathBuf) {
-        if new == *self.dir.borrow() { return; }
+        // Même dossier sous un autre nom (casse, lien, chemin court) : sans ce test, les notes seraient enregistrées
+        // puis effacées au même endroit.
+        let same = |a: &std::path::Path, b: &std::path::Path| a == b || std::fs::canonicalize(a).ok().is_some_and(|a| std::fs::canonicalize(b).ok() == Some(a));
+        if same(&new, &self.dir.borrow()) { return; }
         for nv in self.notes.borrow().iter() {
             let mut v = nv.borrow_mut();
             v.note.text = v.doc.text();
             if let Err(e) = v.note.save(&new) { drop(v); return self.toast(&format!("Dossier inutilisable : {e}"), false); }
         }
         let old = self.dir.replace(new.clone());
-        for nv in self.notes.borrow().iter() { let _ = std::fs::remove_file(old.join(format!("{}.md", nv.borrow().note.id))); }
+        for nv in self.notes.borrow().iter() {
+            let name = format!("{}.md", nv.borrow().note.id);
+            // N'efface l'ancien fichier que si la copie est bien là.
+            if new.join(&name).is_file() { let _ = std::fs::remove_file(old.join(&name)); }
+        }
         match store::set_notes_dir(&new) {
             Ok(()) => self.toast("Notes déplacées dans le nouveau dossier", false),
             Err(e) => self.toast(&format!("Réglage non enregistré : {e}"), false),
@@ -492,7 +510,7 @@ fn act_on(w: &std::rc::Weak<RefCell<NoteView>>, act: Act) {
         Act::Close => a.close_note(&nv),
         Act::Trash => a.trash(&nv),
         Act::Manager => a.show_manager(),
-        Act::Open(u) => open_url(&u),
+        Act::Open(u) => if let Some(u) = web_link(&u) { open_url(&u) },
         Act::Recolor => a.refresh_manager(),
     }
 }
@@ -614,6 +632,18 @@ fn main() {
 
     let _ = slint::run_event_loop_until_quit();
     application.save_all();
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_web_links_open() {
+        for (u, ok) in [("https://a.fr/x", Some("https://a.fr/x")), ("HTTP://A.FR", Some("HTTP://A.FR")), ("mailto:a@b.fr", Some("mailto:a@b.fr")),
+            ("exemple.fr/page", Some("https://exemple.fr/page")), ("cmd.exe", Some("https://cmd.exe")), ("C:\\Windows\\cmd.exe", None),
+            ("file:///C:/x.exe", None), ("javascript:alert(1)", None), ("ms-settings:", None), ("\\\\serveur\\x.exe", None), ("..\\x.bat", None), ("x", None)] {
+            assert_eq!(super::web_link(u).as_deref(), ok, "{u}");
+        }
+    }
 }
 
 #[cfg(windows)]

@@ -83,15 +83,20 @@ impl Note {
         for line in head.lines() {
             let Some((k, v)) = line.split_once(':') else { continue };
             let v = v.trim();
-            let pair = |s: &str| s.split_once(',').and_then(|(a, b)| Some([a.trim().parse().ok()?, b.trim().parse().ok()?]));
+            // Valeurs finies et raisonnables : un fichier modifié à la main (ou malveillant) ne doit pas réclamer une fenêtre
+            // de plusieurs gigaoctets ni une position NaN.
+            let pair = |s: &str, lo: f32, hi: f32| s.split_once(',').and_then(|(a, b)| {
+                let p: [f32; 2] = [a.trim().parse().ok()?, b.trim().parse().ok()?];
+                p.iter().all(|v| v.is_finite()).then(|| p.map(|v| v.clamp(lo, hi)))
+            });
             match k.trim() {
                 "title" => n.title = Note::clean_title(v),
                 "color" if v == "system" => n.system = true,
                 // Anciens gris clair et graphite : fusionnés dans la couleur « Système ».
                 "color" => if let Some(c) = parse_hex(v) { if c == [0xE8; 3] || c == [0x33, 0x36, 0x3F] { n.system = true } else { n.color = c } },
-                "pos" => n.pos = pair(v),
-                "size" => if let Some(s) = pair(v) { n.size = s },
-                "font" => if let Ok(f) = v.parse::<f32>() { n.font = f.clamp(9.0, 48.0) },
+                "pos" => n.pos = pair(v, -100_000.0, 100_000.0),
+                "size" => if let Some(s) = pair(v, 140.0, 8000.0) { n.size = s },
+                "font" => if let Ok(f) = v.parse::<f32>() { if f.is_finite() { n.font = f.clamp(9.0, 48.0) } },
                 "pinned" => n.pinned = v == "true",
                 "open" => n.open = v != "false",
                 _ => {}
@@ -129,7 +134,13 @@ impl Note {
 fn write_atomic(dir: &Path, id: &str, data: &str) -> std::io::Result<()> {
     fs::create_dir_all(dir)?;
     let tmp = dir.join(format!("{id}.md.tmp"));
-    fs::write(&tmp, data)?;
+    {
+        use std::io::Write;
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(data.as_bytes())?;
+        // Données sur le disque avant le renommage : après une coupure de courant, l'ancienne version ou la nouvelle, jamais un fichier vide.
+        f.sync_all()?;
+    }
     fs::rename(&tmp, dir.join(format!("{id}.md")))
 }
 
@@ -162,9 +173,13 @@ pub fn parse_hex(s: &str) -> Option<[u8; 3]> {
     Some([(v >> 16) as u8, (v >> 8) as u8, v as u8])
 }
 
+const MAX_NOTE_BYTES: u64 = 16 << 20;
+
 pub fn load_dir(dir: &Path) -> Vec<Note> {
     let mut notes: Vec<Note> = fs::read_dir(dir).into_iter().flatten().flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == "md"))
+        // Pas un texte de note : un fichier énorme déposé dans le dossier ne doit pas épuiser la mémoire.
+        .filter(|e| e.metadata().is_ok_and(|m| m.is_file() && m.len() <= MAX_NOTE_BYTES))
         .filter_map(|e| {
             let id = e.path().file_stem()?.to_string_lossy().into_owned();
             Some(Note::parse(id, &fs::read_to_string(e.path()).ok()?))
@@ -198,6 +213,14 @@ pub fn set_notes_dir(p: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hostile_geometry_is_clamped() {
+        let n = Note::parse("x".into(), "---\nsize: 1e30,NaN\npos: inf,5\nfont: NaN\n---\nt");
+        assert_eq!((n.size, n.pos, n.font), (Note::new("", PALETTE[0], None).size, None, Note::new("", PALETTE[0], None).font));
+        let n = Note::parse("x".into(), "---\nsize: 99999,1\npos: -1e9,20\n---\nt");
+        assert_eq!((n.size, n.pos), ([8000.0, 140.0], Some([-100_000.0, 20.0])));
+    }
+
     #[test]
     fn crlf() {
         let n = Note::parse("x".into(), "---\r\ncolor: #FFC9DB\r\nsize: 300,200\r\n---\r\nsalut\r\nbis");
