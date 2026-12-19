@@ -15,7 +15,7 @@ use windows::Win32::UI::Shell::{
     SetWindowSubclass, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateWindowExW, EVENT_SYSTEM_FOREGROUND, HCBT_CREATEWND, KillTimer, SetTimer, SetWindowsHookExW, WH_CBT, WM_PAINT,
+    CallNextHookEx, CreateWindowExW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, HCBT_CREATEWND, KillTimer, SetTimer, SetWindowsHookExW, WH_CBT, WM_PAINT,
     WM_NCDESTROY, WM_SHOWWINDOW, WM_TIMER, EnumWindows, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
     IsIconic, IsWindow, IsWindowVisible, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
@@ -260,18 +260,26 @@ fn raise_note(active: isize) {
 fn watch_desktop() {
     // STICKIT_DESKTOP_WATCH=0 désactive la surveillance (comparaison dans le banc d'essai).
     if WATCHING.replace(true) || std::env::var_os("STICKIT_DESKTOP_WATCH").is_some_and(|v| v == "0") { return; }
-    unsafe { SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT); }
+    unsafe {
+        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
+        // Fenêtre restaurée (sortie de l'état réduit) : prévenu dès le début de l'animation.
+        SetWinEventHook(EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZEEND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
+    }
     refresh_desktop();
 }
 
-unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
-    refresh_desktop();
+unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, h: HWND, _: i32, _: i32, _: u32, _: u32) {
+    // Une fenêtre d'application qui s'ouvre ou sort de l'état réduit est encore réduite, invisible ou masquée par
+    // son animation à cet instant : le test général ne la verrait qu'au contrôle suivant (350 ms), et les notes
+    // resteraient devant elle jusque-là. Elle compte donc tout de suite.
+    if unsafe { app_like(h) } { set_desktop_shown(false) } else { refresh_desktop() }
     // Les fenêtres se réduisent avec une animation : on revérifie une fois qu'elle est terminée.
     for ms in [350, 1100] { slint::Timer::single_shot(std::time::Duration::from_millis(ms), refresh_desktop); }
 }
 
-fn refresh_desktop() {
-    let showing = !any_app_window();
+fn refresh_desktop() { set_desktop_shown(!any_app_window()); }
+
+fn set_desktop_shown(showing: bool) {
     let before = SHOWING.swap(showing, Ordering::Relaxed);
     if crate::note::profiling() && before != showing { eprintln!("bureau affiché : {showing}"); }
     NOTES.with(|n| {
@@ -309,14 +317,22 @@ fn any_app_window() -> bool {
 
 unsafe fn is_app_window(h: HWND) -> bool {
     unsafe {
-        if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || GetWindow(h, GW_OWNER).is_ok_and(|o| !o.0.is_null()) { return false; }
-        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
-        if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 { return false; }
+        if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || !app_like(h) { return false; }
         // Fenêtres « cachées » du système (applications suspendues, bureaux virtuels).
         let mut cloaked = 0u32;
         if DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4).is_ok() && cloaked != 0 { return false; }
         let mut r = RECT::default();
-        if GetWindowRect(h, &mut r).is_err() || r.right - r.left < 60 || r.bottom - r.top < 40 { return false; }
+        !(GetWindowRect(h, &mut r).is_err() || r.right - r.left < 60 || r.bottom - r.top < 40)
+    }
+}
+
+/// Fenêtre d'application (bouton dans la barre des tâches), quel que soit son état d'affichage : ni fenêtre possédée
+/// (nos notes), ni fenêtre d'outil, ni bureau, barre des tâches, menu Démarrer ou Alt+Tab.
+unsafe fn app_like(h: HWND) -> bool {
+    unsafe {
+        if h.0.is_null() || GetWindow(h, GW_OWNER).is_ok_and(|o| !o.0.is_null()) { return false; }
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
+        if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 { return false; }
         let mut name = [0u16; 64];
         let n = GetClassNameW(h, &mut name).max(0) as usize;
         let class = String::from_utf16_lossy(&name[..n]);
