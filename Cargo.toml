@@ -10,6 +10,8 @@ ab_glyph = "0.2.33"
 arboard = { version = "3.6", default-features = false }
 dirs = "6"
 png = { version = "0.17", default-features = false }
+# Déjà utilisé par ab_glyph : lecture du crénage OpenType (table GPOS) des polices intégrées.
+ttf-parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout"] }
 unicode-segmentation = "1"
 slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030", "accessibility"] }
 

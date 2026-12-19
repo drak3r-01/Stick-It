@@ -56,6 +56,18 @@ public class M { [DllImport("user32.dll")] public static extern void mouse_event
     return ok;
   }
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+  // Rectangle de la fenêtre principale d'un processus (visible, pas une fenêtre d'outil) : le gestionnaire.
+  public static string MainRect(int pid) {
+    string res = "";
+    EnumWindows((h, l) => {
+      int wp; GetWindowThreadProcessId(h, out wp);
+      if (res != "" || wp != pid || !IsWindowVisible(h) || ((long)GetWindowLongPtr(h, -20) & 0x80) != 0) return true;
+      R r; GetWindowRect(h, out r);
+      if (r.Rt - r.L > 250 && r.B - r.T > 300) res = r.L + "," + r.T + "," + r.Rt + "," + r.B;
+      return true;
+    }, IntPtr.Zero);
+    return res;
+  }
   [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, int flags, int extra);
   // Win+D : « Afficher le bureau ».
   public static void WinD() { keybd_event(0x5B, 0, 0, 0); keybd_event(0x44, 0, 0, 0); keybd_event(0x44, 0, 2, 0); keybd_event(0x5B, 0, 2, 0); }
@@ -97,6 +109,71 @@ function Taskbar($tag) {
   Write-Host "Barre des tâches ($tag) : $($t -join ' | ')"
 }
 New-Item -ItemType Directory -Force $Out | Out-Null
+
+# Capture rapide d'une zone de l'écran pendant une action (clignotements, images intermédiaires) : seules les images
+# qui changent sont gardées, puis assemblées en planche avec l'instant de chacune. Capture par GDI (BitBlt).
+Add-Type -TypeDefinition @"
+using System; using System.Collections.Generic; using System.Diagnostics; using System.Runtime.InteropServices; using System.Threading;
+public static class Burst {
+  [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+  [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+  [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+  [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int w, int h);
+  [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+  [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr d, int x, int y, int w, int h, IntPtr s, int sx, int sy, int rop);
+  [DllImport("gdi32.dll")] static extern int GetDIBits(IntPtr dc, IntPtr bmp, uint start, uint lines, byte[] bits, ref BIH bi, uint usage);
+  [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+  [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+  [StructLayout(LayoutKind.Sequential)] struct BIH { public int Size, Width, Height; public short Planes, Bits; public int Compression, SizeImage, XPpm, YPpm, ClrUsed, ClrImportant; }
+  public static readonly List<byte[]> Frames = new List<byte[]>();
+  public static readonly List<double> Times = new List<double>();
+  public static int Total, W, H;
+  static Thread th;
+  public static void Start(int x, int y, int w, int h, int ms) {
+    Finish(); Frames.Clear(); Times.Clear(); Total = 0; W = w; H = h;
+    th = new Thread(() => {
+      IntPtr scr = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(scr), bmp = CreateCompatibleBitmap(scr, w, h), old = SelectObject(mem, bmp);
+      var bi = new BIH { Size = 40, Width = w, Height = -h, Planes = 1, Bits = 32 };
+      var sw = Stopwatch.StartNew(); ulong last = 0;
+      while (sw.ElapsedMilliseconds < ms) {
+        BitBlt(mem, 0, 0, w, h, scr, x, y, 0x40CC0020);
+        var px = new byte[w * h * 4];
+        GetDIBits(mem, bmp, 0, (uint)h, px, ref bi, 0);
+        Total++;
+        ulong k = 1469598103934665603UL;
+        for (int i = 0; i < px.Length; i += 12) { k ^= px[i] | (ulong)px[i + 1] << 8 | (ulong)px[i + 2] << 16; k *= 1099511628211UL; }
+        if (k != last && Frames.Count < 36) { Frames.Add(px); Times.Add(sw.Elapsed.TotalMilliseconds); last = k; }
+      }
+      SelectObject(mem, old); DeleteObject(bmp); DeleteDC(mem); ReleaseDC(IntPtr.Zero, scr);
+    });
+    th.IsBackground = true; th.Priority = ThreadPriority.Highest; th.Start();
+    Thread.Sleep(40);
+  }
+  public static void Finish() { if (th != null) th.Join(); th = null; }
+}
+"@
+function BurstStart($x, $y, $w, $h, $ms = 900) { [Burst]::Start($x, $y, $w, $h, $ms) }
+function BurstSave($name) {
+  [Burst]::Finish()
+  $n = [Burst]::Frames.Count; $w = [Burst]::W; $h = [Burst]::H
+  $r["burst_$name"] = "$n images distinctes / $([Burst]::Total) captures"
+  Write-Host "Rafale $name : $($r["burst_$name"])"
+  if ($n -eq 0) { return }
+  $cols = [Math]::Min($n, 6); $rows = [Math]::Ceiling($n / $cols)
+  $sheet = New-Object System.Drawing.Bitmap ($cols * ($w + 6)), ($rows * ($h + 20))
+  $g = [System.Drawing.Graphics]::FromImage($sheet); $g.Clear([System.Drawing.Color]::FromArgb(40, 0, 60))
+  $font = New-Object System.Drawing.Font "Segoe UI", 9
+  for ($i = 0; $i -lt $n; $i++) {
+    $bmp = New-Object System.Drawing.Bitmap $w, $h, ([System.Drawing.Imaging.PixelFormat]::Format32bppRgb)
+    $d = $bmp.LockBits((New-Object System.Drawing.Rectangle 0, 0, $w, $h), [System.Drawing.Imaging.ImageLockMode]::WriteOnly, $bmp.PixelFormat)
+    [System.Runtime.InteropServices.Marshal]::Copy([Burst]::Frames[$i], 0, $d.Scan0, $w * $h * 4); $bmp.UnlockBits($d)
+    $cx = ($i % $cols) * ($w + 6); $cy = [Math]::Floor($i / $cols) * ($h + 20)
+    $g.DrawImage($bmp, $cx, $cy + 18, $w, $h)
+    $g.DrawString(("#{0}  {1:0} ms" -f $i, [Burst]::Times[$i]), $font, [System.Drawing.Brushes]::White, $cx + 2, $cy + 1)
+    $bmp.Dispose()
+  }
+  $sheet.Save("$Out\burst-$name.png", [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $sheet.Dispose()
+}
 $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 function Shot($name) {
   Start-Sleep -Milliseconds 500
@@ -126,8 +203,10 @@ $env:STICKIT_DIR = $dir
 Clean; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
 Point 900 700
 $env:STICKIT_PROFILE = "1"
+BurstStart 380 60 340 340 3500
 $p = Start-Process $Exe -PassThru -RedirectStandardError "$Out\trace.txt"
 Start-Sleep 5
+BurstSave "demarrage"
 Shot "1-repos"
 
 $p.Refresh()
@@ -152,10 +231,13 @@ Clean; Drag 60 145 300 168; Shot "4-selection"
 Keys "^b"; Shot "5-gras"
 # Menu « ... » (menu personnalisé).
 Clean; Click 323 57; Start-Sleep -Milliseconds 600; Shot "6-menu"; Keys "{ESC}"
+# Deuxième ouverture (le menu réutilise sa fenêtre), puis nouveau clic sur le bouton alors que le menu est ouvert.
+Clean; BurstStart 200 40 420 520; Click 323 57; Start-Sleep -Milliseconds 700; BurstSave "menu-2e-ouverture"
+BurstStart 200 40 420 520; Click 323 57; Start-Sleep -Milliseconds 700; BurstSave "menu-bouton-reclic"; Shot "6b-menu-reclic"; Keys "{ESC}"
 # Clic droit : menu personnalisé (fenêtre à part) ; il se ferme à un clic ailleurs, puis à Échap.
 Clean; Click 200 300; Point 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Shot "7-clic-droit"; Taskbar "menu_ouvert"
 Click 900 700; Start-Sleep -Milliseconds 700; Shot "7-clic-droit-ferme-clic"
-Clean; Point 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Keys "{ESC}"; Start-Sleep -Milliseconds 500; Shot "7-clic-droit-ferme-echap"
+Clean; BurstStart 180 260 280 500; Point 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; BurstSave "clic-droit-2e-ouverture"; Keys "{ESC}"; Start-Sleep -Milliseconds 500; Shot "7-clic-droit-ferme-echap"
 # Alt+↑ : déplacement de ligne (comme VS Code) ; double-clic sur le bandeau : renommer la note.
 Clean; Click 200 237; Keys "%{UP}"; Shot "7a-alt-haut"
 Clean; DClick 790 137; Start-Sleep -Milliseconds 400; Keys "Mon nom{ENTER}"; Shot "7b-renommer"
@@ -208,6 +290,17 @@ TestBureau "avec"
 
 # Seconde instance : réveille la première, qui affiche le gestionnaire.
 Start-Process $Exe; Start-Sleep 3; Shot "8-gestionnaire"; Taskbar "gestionnaire"
+# Gestionnaire : masquer la note « Idées » (3e ligne) avec l'œil, puis la réafficher.
+$mr = [M]::MainRect($p.Id) -split ","
+$r.gestionnaire_rect = $mr -join ","
+if ($mr.Count -eq 4) {
+  $ex = [int]$mr[2] - 70; $ey = [int]$mr[1] + 191 + 116
+  Clean; Click $ex $ey; Start-Sleep 1
+  BurstStart 380 60 340 340; Click $ex $ey; Start-Sleep -Milliseconds 900; BurstSave "gestionnaire-afficher"; Shot "8b-gestionnaire-afficher"
+  Keys "%{F4}"; Start-Sleep 1
+}
+# Nouvelle note (Ctrl+N) depuis « Courses », puis fermeture (Ctrl+W).
+Clean; Click 200 237; BurstStart 40 40 420 480 1200; Keys "^n"; Start-Sleep -Milliseconds 900; BurstSave "nouvelle-note"; Keys "^w"
 $p.Refresh(); $r.working_set_after_mb = [math]::Round($p.WorkingSet64 / 1MB, 1); $r.peak_working_set_mb = [math]::Round($p.PeakWorkingSet64 / 1MB, 1)
 $r.second_instance_exited = (@(Get-Process stick-it -ErrorAction SilentlyContinue).Count -eq 1)
 # Même essai sans la surveillance du bureau (STICKIT_DESKTOP_WATCH=0) : montre ce que la correction change.

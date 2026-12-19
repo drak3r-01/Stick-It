@@ -5,17 +5,18 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXCLUDED_FROM_PEEK, DwmGetWindowAttribute, DwmSetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAK, DWMWA_CLOAKED, DWMWA_EXCLUDED_FROM_PEEK, DWMWA_TRANSITIONS_FORCEDISABLED, DwmGetWindowAttribute, DwmSetWindowAttribute};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
-use windows::Win32::System::Threading::{CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, SetEvent, WaitForSingleObject};
+use windows::Win32::System::Threading::{CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, GetCurrentThreadId, INFINITE, OpenEventW, SetEvent, WaitForSingleObject};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 use windows::Win32::UI::Shell::{
     DefSubclassProc, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, RemoveWindowSubclass, SIGDN_FILESYSPATH,
     SetWindowSubclass, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, EVENT_SYSTEM_FOREGROUND, EnumWindows, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
+    CallNextHookEx, CreateWindowExW, EVENT_SYSTEM_FOREGROUND, HCBT_CREATEWND, KillTimer, SetTimer, SetWindowsHookExW, WH_CBT, WM_PAINT,
+    WM_NCDESTROY, WM_SHOWWINDOW, WM_TIMER, EnumWindows, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
     IsIconic, IsWindow, IsWindowVisible, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
     WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
@@ -52,6 +53,89 @@ pub fn owner() -> isize {
         }
         o.get()
     })
+}
+
+/// Classe winit des notes et du menu (voir `main`) : sans animation d'apparition.
+pub const POPUP_CLASS: &str = "StickIt.Popup";
+
+/// Aucune fenêtre de Stick-It ne s'affiche avant d'être dessinée : sans cela, Windows montre un instant un cadre vide
+/// (ou l'image d'avant) entre l'affichage et le premier dessin. Le crochet voit naître chaque fenêtre winit du fil
+/// d'interface ; elle est alors masquée par le compositeur (« cloak ») à chaque affichage, jusqu'à son premier dessin.
+pub fn hide_until_painted() {
+    unsafe extern "system" fn cbt(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        unsafe {
+            if code == HCBT_CREATEWND as i32 {
+                let h = HWND(wp.0 as *mut _);
+                let mut name = [0u16; 32];
+                let n = GetClassNameW(h, &mut name).max(0) as usize;
+                let class = String::from_utf16_lossy(&name[..n]);
+                let popup = class == POPUP_CLASS;
+                if popup || class == "Window Class" {
+                    let ok = SetWindowSubclass(h, Some(cloak_until_paint), 3, popup as usize).as_bool();
+                    crate::note::trace(format_args!("création {class} {:?} (sous-classe : {ok})", h.0));
+                }
+            }
+            CallNextHookEx(None, code, wp, lp)
+        }
+    }
+    unsafe { let _ = SetWindowsHookExW(WH_CBT, Some(cbt), None, GetCurrentThreadId()); }
+}
+
+/// Minuterie de secours : la fenêtre réapparaît même si le dessin n'arrive pas.
+const UNCLOAK_TIMER: usize = 0x5354;
+/// Le compositeur peut encore montrer un cadre vide juste après le premier dessin (vu sur le banc : ~50 ms au premier
+/// affichage d'une fenêtre, ~17 ms à un réaffichage) : on attend un peu avant de démasquer.
+const SETTLE_TIMER: usize = 0x5355;
+const SETTLE_FIRST_MS: u32 = 90;
+const SETTLE_MS: u32 = 35;
+
+thread_local! {
+    /// Fenêtres déjà affichées une fois.
+    static SHOWN: RefCell<std::collections::HashSet<isize>> = RefCell::new(std::collections::HashSet::new());
+}
+
+unsafe fn cloak(h: HWND, on: bool) {
+    let v = on as i32;
+    unsafe { let _ = DwmSetWindowAttribute(h, DWMWA_CLOAK, &v as *const i32 as *const _, 4); }
+}
+
+unsafe extern "system" fn cloak_until_paint(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, popup: usize) -> LRESULT {
+    unsafe {
+        match msg {
+            // Affichage par ShowWindow (lp = 0 ; pas le retour d'une fenêtre propriétaire restaurée).
+            WM_SHOWWINDOW if wp.0 != 0 && lp.0 == 0 => {
+                if popup != 0 {
+                    let off = 1i32;
+                    let _ = DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &off as *const i32 as *const _, 4);
+                }
+                cloak(h, true);
+                let _ = KillTimer(Some(h), SETTLE_TIMER);
+                SetTimer(Some(h), UNCLOAK_TIMER, 250, None);
+                crate::note::trace(format_args!("masquée {:?}", h.0));
+            }
+            // Slint dessine pendant WM_PAINT : l'image est prête quand il se termine.
+            WM_PAINT => {
+                let r = DefSubclassProc(h, msg, wp, lp);
+                // (winit dessine pendant WM_PAINT, sauf s'il le reçoit au milieu d'un autre traitement : cas rare où la
+                // fenêtre réapparaît comme avant, sans attendre.)
+                if KillTimer(Some(h), UNCLOAK_TIMER).is_ok() {
+                    let first = SHOWN.with(|s| s.borrow_mut().insert(h.0 as isize));
+                    SetTimer(Some(h), SETTLE_TIMER, if first { SETTLE_FIRST_MS } else { SETTLE_MS }, None);
+                }
+                return r;
+            }
+            WM_TIMER if wp.0 == UNCLOAK_TIMER || wp.0 == SETTLE_TIMER => {
+                let _ = KillTimer(Some(h), wp.0);
+                SHOWN.with(|s| s.borrow_mut().insert(h.0 as isize));
+                cloak(h, false);
+                crate::note::trace(format_args!("démasquée par la minuterie {} {:?}", wp.0 == SETTLE_TIMER, h.0));
+                return LRESULT(0);
+            }
+            WM_NCDESTROY => { SHOWN.with(|s| s.borrow_mut().remove(&(h.0 as isize))); }
+            _ => {}
+        }
+        DefSubclassProc(h, msg, wp, lp)
+    }
 }
 
 /// Le bureau est affiché (Win+D, geste à trois doigts, bouton « Afficher le bureau ») : les notes passent devant.

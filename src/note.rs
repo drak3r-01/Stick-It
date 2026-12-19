@@ -2,7 +2,7 @@
 use crate::editor::{Doc, Kind, Pos};
 use crate::md::{self, PrefixKind};
 use crate::text::{self, Canvas, LineLayout, LineSel, Rect, Rgb, Theme};
-use crate::{Hot, NoteWindow, app, store};
+use crate::{Hot, NoteWindow, Tile, app, store};
 use slint::platform::Key;
 use slint::{ComponentHandle, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
@@ -49,7 +49,11 @@ pub struct NoteView {
     drag: Option<Drag>,
     drag_at: (f32, f32),
     clicks: (Instant, f32, f32, u32),
-    raster_key: u64,
+    /// Images des lignes visibles, par contenu : une frappe ne redessine que sa ligne, un défilement aucune.
+    tiles: HashMap<u64, slint::Image>,
+    /// Clé et position de chaque rangée du modèle `tiles_model`, pour ne toucher que celles qui changent.
+    tile_rows: Vec<(u64, f32, f32)>,
+    tiles_model: Rc<VecModel<Tile>>,
     hots: Vec<HotKind>,
     hots_model: Rc<VecModel<Hot>>,
     sel_bar: bool,
@@ -131,7 +135,7 @@ impl NoteView {
         Rc::new_cyclic(|me| RefCell::new(NoteView {
             note, os_dark: false, ui: None, doc, me: me.clone(), cache: HashMap::new(), cache_key: 0, lines: vec![], tops: vec![], total: 0.0, theme,
             sf: 1.0, w: 0, h: 0, scroll: 0.0, focused: false, goal_x: None, upstream: false, drag: None, drag_at: (0.0, 0.0),
-            clicks: (Instant::now() - Duration::from_secs(5), 0.0, 0.0, 0), raster_key: 0, hots: vec![],
+            clicks: (Instant::now() - Duration::from_secs(5), 0.0, 0.0, 0), tiles: HashMap::new(), tile_rows: vec![], tiles_model: Rc::new(VecModel::default()), hots: vec![],
             hots_model: Rc::new(VecModel::default()), sel_bar: false, ime_area: (0, 0, 0), blink: Timer::default(), blinks: 0,
             save_timer: Timer::default(), scroll_timer: Timer::default(), autoscroll: Timer::default(), saved_rev: 0,
         }))
@@ -140,6 +144,7 @@ impl NoteView {
     pub fn me(&self) -> Weak<RefCell<NoteView>> { self.me.clone() }
     pub fn ui(&self) -> Option<NoteWindow> { self.ui.as_ref().map(|u| u.clone_strong()) }
     pub fn hots_model(&self) -> ModelRc<Hot> { ModelRc::from(self.hots_model.clone()) }
+    pub fn tiles_model(&self) -> ModelRc<Tile> { ModelRc::from(self.tiles_model.clone()) }
 
     /// Couleur du papier (la couleur « Système » suit le thème de Windows).
     pub fn paper(&self) -> Rgb { self.note.paper(self.os_dark) }
@@ -160,7 +165,7 @@ impl NoteView {
     /// Applique la couleur de la note : fenêtre, rendu du texte et liseré.
     fn recolor(&mut self) {
         self.apply_colors();
-        self.raster_key = 0;
+        self.tiles.clear();
         self.refresh(false);
         #[cfg(windows)]
         if let Some(ui) = &self.ui {
@@ -225,7 +230,8 @@ impl NoteView {
             let pe = md::prefix(l);
             let in_prefix = |p: Pos| p.line == i && p.col < pe.end && matches!(pe.kind, PrefixKind::Bullet | PrefixKind::Task(_) | PrefixKind::Quote(_));
             let reveal_prefix = self.focused && (in_prefix(self.doc.caret) || in_prefix(self.doc.anchor));
-            let key = hash(&(l, code.map(|c| (c.fence, c.first, c.last)), reveal, reveal_prefix, i == 0));
+            // L'identifiant de ligne change à chaque modification de son texte : inutile de hacher le texte lui-même.
+            let key = hash(&(self.doc.ids[i], code.map(|c| (c.fence, c.first, c.last)), reveal, reveal_prefix, i == 0));
             let lay = new_cache.get(&key).cloned().or_else(|| self.cache.remove(&key)).unwrap_or_else(|| {
                 let m = md::parse(l, code, reveal, reveal_prefix);
                 Rc::new(text::layout(&mut fonts, l, &m, &self.theme, width, i == 0))
@@ -253,48 +259,71 @@ impl NoteView {
         // Rendu (seulement si quelque chose de visible a changé).
         let first = self.tops.partition_point(|t| *t < self.scroll).saturating_sub(1);
         let last = self.tops.partition_point(|t| *t < self.scroll + view);
-        let vis: Vec<(usize, f32)> = (first..last).map(|i| (Rc::as_ptr(&self.lines[i]) as usize, self.tops[i])).collect();
-        let sel_key = (self.doc.has_sel().then(|| self.doc.sel()), self.focused);
-        let rkey = hash(&(vis.iter().map(|(p, t)| (*p, t.to_bits())).collect::<Vec<_>>(), sel_key, self.scroll.to_bits(), self.w, self.h, self.cache_key));
-        if rkey != self.raster_key {
-            self.raster_key = rkey;
-            let mut buf = SharedPixelBuffer::<Rgb8Pixel>::new(self.w, self.h);
-            let mut cv = Canvas { w: self.w as usize, h: self.h as usize, data: buf.make_mut_bytes() };
-            cv.clear(self.theme.paper);
-            let th = &self.theme;
-            let sel_col = if self.focused { (th.accent, if th.dark { 0.45 } else { 0.26 }) } else { (th.ink, 0.10) };
-            let mut hots = vec![];
-            let mut hk = vec![];
-            for i in first..last {
-                let l = &self.lines[i];
-                let oy = self.tops[i] - self.scroll;
-                let sel = (self.doc.has_sel() && i >= sa.line && i <= sb.line).then(|| {
-                    let a = if i == sa.line { sa.col } else { 0 };
-                    let b = if i == sb.line { sb.col } else { self.doc.lines[i].len() };
-                    (LineSel { a, b, nl: i < sb.line }, sel_col.0, sel_col.1)
-                });
-                text::draw(&mut fonts, &mut cv, l, pad_x, oy, th, sel, (0, self.h as i32));
-                let to_hot = |r: Rect, kind: i32, id: i32, grow: f32| Hot {
-                    x: (pad_x + r.x - grow) / sf, y: (oy + r.y - grow) / sf, w: (r.w + 2.0 * grow) / sf, h: (r.h + 2.0 * grow) / sf, kind, id,
-                };
-                if let Some(c) = l.check {
-                    hots.push(to_hot(c, 0, hk.len() as i32, 4.0 * sf));
-                    hk.push(HotKind::Check(i));
-                }
-                let revealed = self.focused && i >= sa.line && i <= sb.line;
-                if !revealed {
-                    for (r, url) in &l.links {
-                        hots.push(to_hot(*r, 1, hk.len() as i32, 0.0));
-                        hk.push(HotKind::Link(url.clone()));
-                    }
+        let sel_col = if self.focused { (self.theme.accent, if self.theme.dark { 0.45 } else { 0.26 }) } else { (self.theme.ink, 0.10) };
+        let mut hots = vec![];
+        let mut hk = vec![];
+        let mut rows = Vec::with_capacity(last - first);
+        let mut kept = HashMap::with_capacity(last - first);
+        for i in first..last {
+            let l = &self.lines[i];
+            let sel = (self.doc.has_sel() && i >= sa.line && i <= sb.line).then(|| {
+                let a = if i == sa.line { sa.col } else { 0 };
+                let b = if i == sb.line { sb.col } else { self.doc.lines[i].len() };
+                (LineSel { a, b, nl: i < sb.line }, sel_col.0, sel_col.1)
+            });
+            // Bande de pixels entiers de la ligne ; une ligne plus haute que deux vues n'est dessinée que sur sa partie visible.
+            let (top, bot) = (self.tops[i].round(), (self.tops[i] + l.h).round());
+            let (y0, y1) = if bot - top > 2.0 * view { (top.max(self.scroll), bot.min(self.scroll + view)) } else { (top, bot) };
+            let th_px = (y1 - y0).max(1.0) as u32;
+            let oy = self.tops[i] - y0;
+            let key = hash(&(Rc::as_ptr(l) as usize, sel.map(|(s, ..)| (s.a, s.b, s.nl)), self.focused, oy.to_bits(), th_px, self.w, self.cache_key));
+            let img = kept.get(&key).cloned().or_else(|| self.tiles.remove(&key)).unwrap_or_else(|| {
+                let mut buf = SharedPixelBuffer::<Rgb8Pixel>::new(self.w, th_px);
+                let mut cv = Canvas { w: self.w as usize, h: th_px as usize, data: buf.make_mut_bytes() };
+                cv.clear(self.theme.paper);
+                text::draw(&mut fonts, &mut cv, l, pad_x, oy, &self.theme, sel, (0, th_px as i32));
+                slint::Image::from_rgb8(buf)
+            });
+            kept.insert(key, img.clone());
+            rows.push((key, y0 - self.scroll, th_px as f32, img));
+
+            let oy = self.tops[i] - self.scroll;
+            let to_hot = |r: Rect, kind: i32, id: i32, grow: f32| Hot {
+                x: (pad_x + r.x - grow) / sf, y: (oy + r.y - grow) / sf, w: (r.w + 2.0 * grow) / sf, h: (r.h + 2.0 * grow) / sf, kind, id,
+            };
+            if let Some(c) = l.check {
+                hots.push(to_hot(c, 0, hk.len() as i32, 4.0 * sf));
+                hk.push(HotKind::Check(i));
+            }
+            let revealed = self.focused && i >= sa.line && i <= sb.line;
+            if !revealed {
+                for (r, url) in &l.links {
+                    hots.push(to_hot(*r, 1, hk.len() as i32, 0.0));
+                    hk.push(HotKind::Link(url.clone()));
                 }
             }
-            drop(fonts);
-            ui.set_page(slint::Image::from_rgb8(buf));
-            self.hots = hk;
-            let same = self.hots_model.row_count() == hots.len() && self.hots_model.iter().zip(&hots).all(|(a, b)| a == *b);
-            if !same { self.hots_model.set_vec(hots); }
         }
+        drop(fonts);
+        self.tiles = kept;
+        // Seules les rangées dont l'image ou la place a changé sont transmises : Slint ne repeint que celles-là.
+        for (n, (key, y, h, img)) in rows.into_iter().enumerate() {
+            let tile = || Tile { y: y / sf, h: h / sf, img: img.clone() };
+            if n >= self.tile_rows.len() {
+                self.tiles_model.push(tile());
+                self.tile_rows.push((key, y, h));
+            } else if self.tile_rows[n] != (key, y, h) {
+                self.tiles_model.set_row_data(n, tile());
+                self.tile_rows[n] = (key, y, h);
+            }
+        }
+        let n = last - first;
+        while self.tile_rows.len() > n {
+            self.tile_rows.pop();
+            self.tiles_model.remove(self.tile_rows.len());
+        }
+        self.hots = hk;
+        let same = self.hots_model.row_count() == hots.len() && self.hots_model.iter().zip(&hots).all(|(a, b)| a == *b);
+        if !same { self.hots_model.set_vec(hots); }
 
         // Propriétés légères (curseur, défilement, barre de format).
         ui.set_caret_x((cx + pad_x).round() / sf);
@@ -1058,6 +1087,12 @@ fn enclose(inner: &str, m: &str) -> String {
 pub fn profiling() -> bool {
     static P: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *P.get_or_init(|| std::env::var_os("STICKIT_PROFILE").is_some())
+}
+
+/// Trace horodatée (STICKIT_PROFILE) : ordre des affichages et des dessins, pour le banc d'essai.
+pub fn trace(msg: std::fmt::Arguments) {
+    static T0: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    if profiling() { eprintln!("{:>7.1} ms {msg}", T0.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0); }
 }
 
 #[cfg(test)]

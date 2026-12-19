@@ -1,9 +1,11 @@
 // Fenêtre d'une note : sans cadre (coins arrondis et ombre fournis par Windows 11), bandeau discret,
 // texte dessiné par l'éditeur maison (image) avec curseur, zones cliquables et barre de format contextuelle.
 import { Palette } from "std-widgets.slint";
-import { FmtButton, IconButton, Icons, Tip } from "common.slint";
+import { FmtButton, IconButton, Icons, Tip, Ui } from "common.slint";
 
 export struct Hot { x: length, y: length, w: length, h: length, kind: int, id: int }
+// Image d'une ligne de texte (ou de sa partie visible), placée sous le bandeau.
+export struct Tile { y: length, h: length, img: image }
 
 export component NoteWindow inherits Window {
     no-frame: true;
@@ -21,8 +23,8 @@ export component NoteWindow inherits Window {
     in property <color> ink: #1d1d1f;
     in property <color> accent: #b38f00;
     in property <bool> dark-paper: false;
-    // Texte rendu (zone sous le bandeau, en pixels physiques).
-    in property <image> page;
+    // Texte rendu, ligne par ligne (pixels physiques).
+    in property <[Tile]> tiles;
     in property <length> caret-x;
     in property <length> caret-y;
     in property <length> caret-h: 20px;
@@ -85,6 +87,10 @@ export component NoteWindow inherits Window {
     property <length> title-w: max(40px, root.width - self.title-x - ((root.hovered || root.active || root.renaming) ? 168px : 14px));
     changed width => { root.geometry-changed(); }
     changed height => { root.geometry-changed(); }
+    // Échelle de l'écran : le texte est redessiné à la nouvelle échelle avant l'image suivante (sinon une image
+    // étirée, floue, s'affiche un instant).
+    out property <float> scale: 1px / 1phx;
+    changed scale => { root.geometry-changed(); }
 
     fs := FocusScope {
         accessible-role: text-input;
@@ -101,11 +107,15 @@ export component NoteWindow inherits Window {
         }
 
         // Texte.
-        Image {
+        Rectangle {
             x: 0; y: root.header-h;
             width: root.width; height: root.height - root.header-h;
-            source: root.page;
-            image-rendering: pixelated;
+            clip: true;
+            for t in root.tiles: Image {
+                x: 0; y: t.y; width: root.width; height: t.h;
+                source: t.img;
+                image-rendering: pixelated;
+            }
         }
         // Zone de texte : le clic droit ouvre le menu (fenêtre `MenuWindow`).
         Rectangle {
@@ -249,7 +259,7 @@ export component NoteWindow inherits Window {
             width: bar.preferred-width;
             height: 36px;
             border-radius: 10px;
-            background: #2c2c2ef2;
+            background: Ui.ink-bg.with-alpha(0.96);
             drop-shadow-blur: 14px;
             drop-shadow-color: #00000040;
             drop-shadow-offset-y: 3px;

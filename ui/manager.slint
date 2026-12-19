@@ -1,21 +1,20 @@
 // Fenêtre « Stick-It » : toutes les notes, recherche, affichage/masquage, corbeille, dossier.
-// Suit le thème clair/sombre du système, à la manière des listes groupées des Apple HIG.
-import { Palette } from "std-widgets.slint";
-import { IconButton, Icons, Tip } from "common.slint";
+// Suit le thème clair/sombre du système ; couleurs de la direction artistique (`Ui`).
+import { IconButton, Icons, Tip, Ui } from "common.slint";
 
 export struct NoteItem { id: string, title: string, preview: string, color: color, open: bool }
 
 global T {
-    in-out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
-    out property <color> bg: dark ? #1c1c1e : #f2f2f7;
-    out property <color> card: dark ? #2c2c2e : #ffffff;
-    out property <color> sep: dark ? #3a3a3c : #e5e5ea;
-    out property <color> text: dark ? #f5f5f7 : #1d1d1f;
-    out property <color> text2: dark ? #98989d : #6e6e73;
-    out property <color> fill: dark ? #3a3a3c : #e3e3e8;
-    out property <color> accent: dark ? #0a84ff : #007aff;
-    out property <color> hover: dark ? #ffffff10 : #0000000a;
-    out property <color> red: dark ? #ff453a : #ff3b30;
+    out property <bool> dark: Ui.dark;
+    out property <color> bg: Ui.bg;
+    out property <color> card: Ui.card;
+    out property <color> sep: Ui.sep;
+    out property <color> text: Ui.text;
+    out property <color> text2: Ui.text2;
+    out property <color> fill: Ui.fill;
+    out property <color> accent: Ui.accent;
+    out property <color> hover: Ui.hover;
+    out property <color> red: Ui.danger;
 }
 
 component Button inherits Rectangle {
@@ -26,7 +25,8 @@ component Button inherits Rectangle {
     height: 32px;
     min-width: l.preferred-width;
     border-radius: 8px;
-    background: primary ? (ta.pressed ? T.accent.darker(0.25) : ta.has-hover ? T.accent.darker(0.1) : T.accent)
+    // Bouton principal : ambre de la marque, encre brune.
+    background: primary ? (ta.pressed ? Ui.brand.darker(0.15) : ta.has-hover ? Ui.brand.darker(0.06) : Ui.brand)
                         : (ta.pressed ? T.sep : ta.has-hover ? T.fill.darker(0.03) : T.fill);
     accessible-role: button;
     accessible-label: text;
@@ -37,9 +37,9 @@ component Button inherits Rectangle {
         if icon != "": Path {
             width: 14px; height: 14px; y: (parent.height - 14px) / 2;
             viewbox-width: 16; viewbox-height: 16; commands: root.icon;
-            stroke: primary ? #ffffff : T.text; stroke-width: 1.8px; stroke-line-cap: round; fill: transparent;
+            stroke: primary ? Ui.on-brand : T.text; stroke-width: 1.8px; stroke-line-cap: round; fill: transparent;
         }
-        Text { text: root.text; color: primary ? #ffffff : T.text; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+        Text { text: root.text; color: primary ? Ui.on-brand : T.text; font-size: 13px; font-weight: 600; vertical-alignment: center; }
     }
     ta := TouchArea { clicked => { root.clicked(); } }
 }
@@ -148,6 +148,8 @@ export component Manager inherits Window {
             padding: 20px; padding-top: 18px; spacing: 14px;
             HorizontalLayout {
                 spacing: 8px;
+                // Logo de l'application.
+                VerticalLayout { alignment: center; horizontal-stretch: 0; Image { width: 34px; height: 34px; source: @image-url("../assets/logo/png/icon-64.png"); } }
                 VerticalLayout {
                     alignment: center;
                     Text { text: "Notes"; color: T.text; font-size: 26px; font-weight: 700; }
@@ -235,7 +237,7 @@ export component Manager inherits Window {
             x: (parent.width - self.width) / 2; y: parent.height - self.height - 62px;
             width: min(parent.width - 40px, tl.preferred-width);
             height: 38px; border-radius: 19px;
-            background: T.dark ? #3a3a3c : #1d1d1f;
+            background: Ui.ink-bg;
             drop-shadow-blur: 16px; drop-shadow-color: #0000003a; drop-shadow-offset-y: 4px;
             opacity: root.toast != "" ? 1 : 0;
             visible: self.opacity > 0;
@@ -247,7 +249,7 @@ export component Manager inherits Window {
                     width: u.preferred-width + 20px;
                     border-radius: 14px; y: 5px; height: 28px;
                     background: u-ta.has-hover ? #ffffff1c : transparent;
-                    u := Text { text: "Annuler"; color: #64d2ff; font-size: 12.5px; font-weight: 700; vertical-alignment: center; horizontal-alignment: center; }
+                    u := Text { text: "Annuler"; color: #ffb547; font-size: 12.5px; font-weight: 700; vertical-alignment: center; horizontal-alignment: center; }
                     u-ta := TouchArea { clicked => { root.undo-trash(); } }
                 }
             }
