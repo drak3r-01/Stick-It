@@ -171,6 +171,7 @@ impl App {
                     }
                 }
                 let renaming = w.upgrade().and_then(|v| v.try_borrow().ok().and_then(|v| v.ui.as_ref().map(|u| u.get_renaming()))).unwrap_or(false);
+                if matches!(ev, E::RedrawRequested | E::Resized(_) | E::ScaleFactorChanged { .. }) { note::trace(format_args!("note {ev:?}")); }
                 match ev {
                     // La fenêtre est créée par Slint après `show()`, parfois sur un écran d'échelle différente : on redessine
                     // le texte à la bonne échelle dès que la taille réelle est connue.
@@ -212,6 +213,7 @@ impl App {
             });
         }
 
+        note::trace(format_args!("show note"));
         let _ = ui.show();
         if let Ok(mut v) = nv.try_borrow_mut() {
             v.focused = focus;

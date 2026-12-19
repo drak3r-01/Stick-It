@@ -70,7 +70,10 @@ pub fn hide_until_painted() {
                 let n = GetClassNameW(h, &mut name).max(0) as usize;
                 let class = String::from_utf16_lossy(&name[..n]);
                 let popup = class == POPUP_CLASS;
-                if popup || class == "Window Class" { let _ = SetWindowSubclass(h, Some(cloak_until_paint), 3, popup as usize); }
+                if popup || class == "Window Class" {
+                    let ok = SetWindowSubclass(h, Some(cloak_until_paint), 3, popup as usize).as_bool();
+                    crate::note::trace(format_args!("création {class} {:?} (sous-classe : {ok})", h.0));
+                }
             }
             CallNextHookEx(None, code, wp, lp)
         }
@@ -97,18 +100,21 @@ unsafe extern "system" fn cloak_until_paint(h: HWND, msg: u32, wp: WPARAM, lp: L
                 }
                 cloak(h, true);
                 SetTimer(Some(h), UNCLOAK_TIMER, 250, None);
+                crate::note::trace(format_args!("masquée {:?}", h.0));
             }
             // Slint dessine pendant WM_PAINT : l'image est prête quand il se termine.
             WM_PAINT => {
                 let r = DefSubclassProc(h, msg, wp, lp);
                 // Dessin remis à plus tard par winit (WM_PAINT reçu pendant un autre traitement) : on attend le suivant.
                 let pending = (GetQueueStatus(QS_PAINT) >> 16) & QS_PAINT.0 != 0;
-                if !pending && KillTimer(Some(h), UNCLOAK_TIMER).is_ok() { cloak(h, false); }
+                crate::note::trace(format_args!("WM_PAINT {:?} (dessin en attente : {pending})", h.0));
+                if !pending && KillTimer(Some(h), UNCLOAK_TIMER).is_ok() { cloak(h, false); crate::note::trace(format_args!("démasquée {:?}", h.0)); }
                 return r;
             }
             WM_TIMER if wp.0 == UNCLOAK_TIMER => {
                 let _ = KillTimer(Some(h), UNCLOAK_TIMER);
                 cloak(h, false);
+                crate::note::trace(format_args!("démasquée par la minuterie {:?}", h.0));
                 return LRESULT(0);
             }
             _ => {}

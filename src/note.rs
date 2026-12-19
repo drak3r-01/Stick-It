@@ -1089,6 +1089,12 @@ pub fn profiling() -> bool {
     *P.get_or_init(|| std::env::var_os("STICKIT_PROFILE").is_some())
 }
 
+/// Trace horodatée (STICKIT_PROFILE) : ordre des affichages et des dessins, pour le banc d'essai.
+pub fn trace(msg: std::fmt::Arguments) {
+    static T0: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    if profiling() { eprintln!("{:>7.1} ms {msg}", T0.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0); }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
