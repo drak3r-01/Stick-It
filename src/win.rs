@@ -83,10 +83,11 @@ pub fn hide_until_painted() {
 
 /// Minuterie de secours : la fenêtre réapparaît même si le dessin n'arrive pas.
 const UNCLOAK_TIMER: usize = 0x5354;
-/// Premier affichage d'une fenêtre : le compositeur montre encore un cadre vide juste après le premier dessin
-/// (vu sur le banc, ~50 ms) ; on attend un peu avant de la démasquer. Les réaffichages sont immédiats.
+/// Le compositeur peut encore montrer un cadre vide juste après le premier dessin (vu sur le banc : ~50 ms au premier
+/// affichage d'une fenêtre, ~17 ms à un réaffichage) : on attend un peu avant de démasquer.
 const SETTLE_TIMER: usize = 0x5355;
-const SETTLE_MS: u32 = 90;
+const SETTLE_FIRST_MS: u32 = 90;
+const SETTLE_MS: u32 = 35;
 
 thread_local! {
     /// Fenêtres déjà affichées une fois.
@@ -108,6 +109,7 @@ unsafe extern "system" fn cloak_until_paint(h: HWND, msg: u32, wp: WPARAM, lp: L
                     let _ = DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &off as *const i32 as *const _, 4);
                 }
                 cloak(h, true);
+                let _ = KillTimer(Some(h), SETTLE_TIMER);
                 SetTimer(Some(h), UNCLOAK_TIMER, 250, None);
                 crate::note::trace(format_args!("masquée {:?}", h.0));
             }
@@ -117,12 +119,8 @@ unsafe extern "system" fn cloak_until_paint(h: HWND, msg: u32, wp: WPARAM, lp: L
                 // (winit dessine pendant WM_PAINT, sauf s'il le reçoit au milieu d'un autre traitement : cas rare où la
                 // fenêtre réapparaît comme avant, sans attendre.)
                 if KillTimer(Some(h), UNCLOAK_TIMER).is_ok() {
-                    if SHOWN.with(|s| s.borrow_mut().insert(h.0 as isize)) {
-                        SetTimer(Some(h), SETTLE_TIMER, SETTLE_MS, None);
-                    } else {
-                        cloak(h, false);
-                        crate::note::trace(format_args!("démasquée {:?}", h.0));
-                    }
+                    let first = SHOWN.with(|s| s.borrow_mut().insert(h.0 as isize));
+                    SetTimer(Some(h), SETTLE_TIMER, if first { SETTLE_FIRST_MS } else { SETTLE_MS }, None);
                 }
                 return r;
             }
