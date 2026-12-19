@@ -16,7 +16,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, EVENT_SYSTEM_FOREGROUND, HCBT_CREATEWND, KillTimer, SetTimer, SetWindowsHookExW, WH_CBT, WM_PAINT,
-    WM_SHOWWINDOW, WM_TIMER, EnumWindows, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
+    WM_NCDESTROY, WM_SHOWWINDOW, WM_TIMER, EnumWindows, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
     IsIconic, IsWindow, IsWindowVisible, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
     WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
@@ -83,6 +83,15 @@ pub fn hide_until_painted() {
 
 /// Minuterie de secours : la fenêtre réapparaît même si le dessin n'arrive pas.
 const UNCLOAK_TIMER: usize = 0x5354;
+/// Premier affichage d'une fenêtre : le compositeur montre encore un cadre vide juste après le premier dessin
+/// (vu sur le banc, ~50 ms) ; on attend un peu avant de la démasquer. Les réaffichages sont immédiats.
+const SETTLE_TIMER: usize = 0x5355;
+const SETTLE_MS: u32 = 90;
+
+thread_local! {
+    /// Fenêtres déjà affichées une fois.
+    static SHOWN: RefCell<std::collections::HashSet<isize>> = RefCell::new(std::collections::HashSet::new());
+}
 
 unsafe fn cloak(h: HWND, on: bool) {
     let v = on as i32;
@@ -107,15 +116,24 @@ unsafe extern "system" fn cloak_until_paint(h: HWND, msg: u32, wp: WPARAM, lp: L
                 let r = DefSubclassProc(h, msg, wp, lp);
                 // (winit dessine pendant WM_PAINT, sauf s'il le reçoit au milieu d'un autre traitement : cas rare où la
                 // fenêtre réapparaît comme avant, sans attendre.)
-                if KillTimer(Some(h), UNCLOAK_TIMER).is_ok() { cloak(h, false); crate::note::trace(format_args!("démasquée {:?}", h.0)); }
+                if KillTimer(Some(h), UNCLOAK_TIMER).is_ok() {
+                    if SHOWN.with(|s| s.borrow_mut().insert(h.0 as isize)) {
+                        SetTimer(Some(h), SETTLE_TIMER, SETTLE_MS, None);
+                    } else {
+                        cloak(h, false);
+                        crate::note::trace(format_args!("démasquée {:?}", h.0));
+                    }
+                }
                 return r;
             }
-            WM_TIMER if wp.0 == UNCLOAK_TIMER => {
-                let _ = KillTimer(Some(h), UNCLOAK_TIMER);
+            WM_TIMER if wp.0 == UNCLOAK_TIMER || wp.0 == SETTLE_TIMER => {
+                let _ = KillTimer(Some(h), wp.0);
+                SHOWN.with(|s| s.borrow_mut().insert(h.0 as isize));
                 cloak(h, false);
-                crate::note::trace(format_args!("démasquée par la minuterie {:?}", h.0));
+                crate::note::trace(format_args!("démasquée par la minuterie {} {:?}", wp.0 == SETTLE_TIMER, h.0));
                 return LRESULT(0);
             }
+            WM_NCDESTROY => { SHOWN.with(|s| s.borrow_mut().remove(&(h.0 as isize))); }
             _ => {}
         }
         DefSubclassProc(h, msg, wp, lp)
