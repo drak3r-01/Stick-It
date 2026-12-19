@@ -20,6 +20,10 @@ struct Group { steps: Vec<Step>, kind: Kind, sel_before: (Pos, Pos), sel_after: 
 
 pub struct Doc {
     pub lines: Vec<String>,
+    /// Identifiant de chaque ligne, renouvelé à chaque modification : la vue s'en sert comme clé de cache,
+    /// sans relire le texte (une frappe ne coûte pas plus sur une note de 3 000 lignes que sur une de 3).
+    pub ids: Vec<u64>,
+    next_id: u64,
     pub caret: Pos,
     pub anchor: Pos,
     /// Incrémenté à chaque modification du texte.
@@ -48,8 +52,10 @@ fn class(c: char) -> Class {
 
 impl Doc {
     pub fn new(text: &str) -> Self {
-        let lines = text.split('\n').map(String::from).collect();
-        Doc { lines, caret: Pos::default(), anchor: Pos::default(), rev: 0, undo: vec![], redo: vec![], open: None, sealed: true }
+        let lines: Vec<String> = text.split('\n').map(String::from).collect();
+        let ids = (1..=lines.len() as u64).collect();
+        let next_id = lines.len() as u64 + 1;
+        Doc { lines, ids, next_id, caret: Pos::default(), anchor: Pos::default(), rev: 0, undo: vec![], redo: vec![], open: None, sealed: true }
     }
 
     pub fn text(&self) -> String { self.lines.join("\n") }
@@ -96,6 +102,10 @@ impl Doc {
         let mut new: Vec<String> = parts.map(String::from).collect();
         let end = end_of(a, t);
         match new.last_mut() { Some(l) => l.push_str(&tail), None => self.lines[a.line].push_str(&tail) }
+        let first = self.next_id;
+        self.next_id += new.len() as u64 + 1;
+        self.ids[a.line] = first;
+        self.ids.splice(a.line + 1..=b.line, first + 1..first + 1 + new.len() as u64);
         self.lines.splice(a.line + 1..=b.line, new.drain(..));
         self.rev += 1;
         end
@@ -354,6 +364,25 @@ mod tests {
         assert!(d.move_lines(3, 3, -1, true));
         assert_eq!(d.text(), "b\nc\na\nd\nd");
         assert_eq!(d.caret, Pos::new(3, 1));
+    }
+
+    #[test]
+    fn line_ids_follow_edits() {
+        let mut d = Doc::new("a\nb\nc");
+        let before = d.ids.clone();
+        d.set_caret(Pos::new(1, 1), false);
+        d.insert("x\ny", Kind::Other);
+        assert_eq!(d.ids.len(), d.lines.len());
+        // Lignes intactes : même identifiant ; lignes touchées ou créées : identifiants nouveaux et uniques.
+        assert_eq!((d.ids[0], d.ids[3]), (before[0], before[2]));
+        assert!(!before.contains(&d.ids[1]) && !before.contains(&d.ids[2]) && d.ids[1] != d.ids[2]);
+        d.undo();
+        assert_eq!((d.text(), d.ids.len()), ("a\nb\nc".to_string(), 3));
+        assert!(d.move_lines(0, 0, 1, false));
+        let mut u = d.ids.clone();
+        u.sort();
+        u.dedup();
+        assert_eq!(u.len(), 3);
     }
 
     #[test]

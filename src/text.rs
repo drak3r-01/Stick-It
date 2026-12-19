@@ -29,8 +29,14 @@ pub struct Fonts {
     /// Polices intégrées, puis polices du système chargées à la demande (caractères absents d'Inter).
     faces: Vec<FontRef<'static>>,
     cache: HashMap<GKey, Bmp>,
-    /// Courbe de contraste appliquée à la couverture (texte un peu plus net et plus noir).
-    lut: [u8; 256],
+    /// Courbes de contraste appliquées à la couverture : le mélange se fait en sRVB, qui amincit l'encre foncée sur
+    /// papier clair et épaissit l'encre claire sur papier sombre. On compense dans les deux sens.
+    lut_dark_ink: [u8; 256],
+    lut_light_ink: [u8; 256],
+    /// Crénage OpenType (table GPOS) des polices intégrées : Inter n'a pas de table `kern`, qu'ab_glyph est seul à lire.
+    gpos: Vec<Option<ttf_parser::opentype_layout::LayoutTable<'static>>>,
+    kern_lookups: Vec<Vec<u16>>,
+    kerns: HashMap<(u8, u16, u16), i16>,
     pics: HashMap<(usize, u32), Option<Pic>>,
     next_sys: usize,
 }
@@ -50,8 +56,20 @@ fn sc(f: &FontRef, em: f32) -> PxScale { PxScale::from(em * f.height_unscaled() 
 impl Fonts {
     pub fn load() -> Self {
         let faces = FACES.iter().map(|b| FontRef::try_from_slice(b).expect("police intégrée")).collect();
-        let lut = std::array::from_fn(|i| ((i as f32 / 255.0).powf(0.82) * 255.0 + 0.5) as u8);
-        Fonts { faces, cache: HashMap::new(), lut, pics: HashMap::new(), next_sys: 0 }
+        let curve = |e: f32| std::array::from_fn(|i| ((i as f32 / 255.0).powf(e) * 255.0 + 0.5) as u8);
+        let gpos: Vec<_> = FACES.iter().map(|b| ttf_parser::Face::parse(b, 0).ok().and_then(|f| f.tables().gpos)).collect();
+        let kern_lookups = gpos.iter().map(|t| t.as_ref().map_or(vec![], kern_lookups)).collect();
+        Fonts { faces, cache: HashMap::new(), lut_dark_ink: curve(0.82), lut_light_ink: curve(1.14), gpos, kern_lookups, kerns: HashMap::new(), pics: HashMap::new(), next_sys: 0 }
+    }
+
+    /// Crénage entre deux glyphes d'une même police, en unités de la police.
+    fn kern(&mut self, face: u8, a: GlyphId, b: GlyphId) -> f32 {
+        let Some(Some(table)) = self.gpos.get(face as usize) else {
+            return self.faces[face as usize].kern_unscaled(a, b);
+        };
+        if self.kerns.len() > 50_000 { self.kerns.clear(); }
+        let lookups = &self.kern_lookups[face as usize];
+        *self.kerns.entry((face, a.0, b.0)).or_insert_with(|| gpos_pair(table, lookups, a.0, b.0)) as f32
     }
 
     /// Charge la police de repli suivante du système (si elle existe) ; faux quand il n'y en a plus.
@@ -103,7 +121,7 @@ impl Fonts {
     }
 
     fn bmp(&mut self, k: GKey) -> &Bmp {
-        let Fonts { faces, cache, lut, .. } = self;
+        let Fonts { faces, cache, .. } = self;
         if cache.len() > 6000 { cache.clear(); }
         cache.entry(k).or_insert_with(|| {
             let f = &faces[k.face as usize];
@@ -112,10 +130,47 @@ impl Fonts {
             let b = o.px_bounds();
             let (w, h) = (b.width() as usize, b.height() as usize);
             let mut cov = vec![0u8; w * h];
-            o.draw(|x, y, c| { if let Some(p) = cov.get_mut(y as usize * w + x as usize) { *p = lut[(c.min(1.0) * 255.0) as usize]; } });
+            o.draw(|x, y, c| { if let Some(p) = cov.get_mut(y as usize * w + x as usize) { *p = (c.min(1.0) * 255.0 + 0.5) as u8; } });
             Bmp { left: b.min.x as i32, top: b.min.y as i32, w, h, cov }
         })
     }
+}
+
+/// Recherches (lookups) de la fonction OpenType `kern`, sans doublon, dans l'ordre de la table.
+fn kern_lookups(t: &ttf_parser::opentype_layout::LayoutTable) -> Vec<u16> {
+    let kern = ttf_parser::Tag::from_bytes(b"kern");
+    let mut v: Vec<u16> = t.features.into_iter().filter(|f| f.tag == kern).flat_map(|f| f.lookup_indices.into_iter()).collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+/// Ajustement d'avance entre les glyphes `a` et `b` (ajustements par paires de glyphes ou de classes), en unités.
+fn gpos_pair(t: &ttf_parser::opentype_layout::LayoutTable, lookups: &[u16], a: u16, b: u16) -> i16 {
+    use ttf_parser::gpos::{PairAdjustment, PositioningSubtable};
+    let (a, b) = (ttf_parser::GlyphId(a), ttf_parser::GlyphId(b));
+    let mut total = 0i16;
+    for &li in lookups {
+        let Some(lookup) = t.lookups.get(li) else { continue };
+        // Dans une recherche, la première sous-table qui couvre la paire s'applique.
+        for st in lookup.subtables.into_iter::<PositioningSubtable>() {
+            let PositioningSubtable::Pair(pa) = st else { continue };
+            let v = match pa {
+                PairAdjustment::Format1 { coverage, sets } => {
+                    let Some(i) = coverage.get(a) else { continue };
+                    let Some(rec) = sets.get(i).and_then(|s| s.get(b)) else { continue };
+                    rec.0.x_advance
+                }
+                PairAdjustment::Format2 { coverage, classes, matrix } => {
+                    if coverage.get(a).is_none() { continue; }
+                    matrix.get((classes.0.get(a), classes.1.get(b))).map_or(0, |r| r.0.x_advance)
+                }
+            };
+            total = total.saturating_add(v);
+            break;
+        }
+    }
+    total
 }
 
 /// Caractères du plan de base qui s'affichent en emoji même sans U+FE0F (propriété Emoji_Presentation).
@@ -239,6 +294,9 @@ pub struct LineLayout {
     pub h: f32,
     pub rows: Vec<Row>,
     pub stops: Vec<Stop>,
+    /// Indice du premier arrêt de chaque ligne affichée (plus un dernier élément : le nombre d'arrêts) : les recherches
+    /// restent rapides sur une ligne immense (texte collé sans retour à la ligne).
+    row_stop: Vec<u32>,
     glyphs: Vec<G>,
     emos: Vec<Emo>,
     segs: Vec<Seg>,
@@ -253,7 +311,13 @@ pub struct LineLayout {
 /// Hauteur de ligne relative à la taille de police.
 pub const LH: f32 = 1.5;
 
-struct It { byte: usize, adv: f32, g: Option<(u8, GlyphId, f32, Rgb, f32)>, emo: Option<&'static [u8]>, space: bool, st: St }
+struct It { byte: usize, adv: f32, g: Option<(u8, GlyphId, f32, Rgb, f32)>, emo: Option<&'static [u8]>, space: bool, ch: char, st: St }
+
+/// Espaces insécables (français : « Bonjour ! », 10 000) : elles ont une largeur mais ne permettent pas de couper.
+fn no_break(c: char) -> bool { matches!(c, '\u{A0}' | '\u{202F}' | '\u{2007}') }
+/// Ponctuation qui ne commence jamais une ligne, et ouvrante qui ne la termine jamais (même séparées par une espace).
+fn closer(c: char) -> bool { matches!(c, '!' | '?' | ':' | ';' | '»' | ')' | ']' | '}' | '…' | '%' | ',' | '.') }
+fn opener(c: char) -> bool { matches!(c, '«' | '(' | '[' | '{') }
 
 /// Met en page une ligne analysée sur `width` pixels.
 pub fn layout(fonts: &mut Fonts, text: &str, m: &md::Line, th: &Theme, width: f32, first: bool) -> LineLayout {
@@ -279,27 +343,33 @@ pub fn layout(fonts: &mut Fonts, text: &str, m: &md::Line, th: &Theme, width: f3
         for (gi, gr) in text[sp.start..sp.end].grapheme_indices(true) {
             let g0 = sp.start + gi;
             if st.hide {
-                items.extend(gr.char_indices().map(|(j, _)| It { byte: g0 + j, adv: 0.0, g: None, emo: None, space: false, st }));
+                items.extend(gr.char_indices().map(|(j, ch)| It { byte: g0 + j, adv: 0.0, g: None, emo: None, space: false, ch, st }));
                 continue;
             }
             if let Some(png) = fonts.emoji(gr) {
-                items.push(It { byte: g0, adv: (size * EMO_ADV).round(), g: None, emo: Some(png), space: false, st });
-                items.extend(gr.char_indices().skip(1).map(|(j, _)| It { byte: g0 + j, adv: 0.0, g: None, emo: None, space: false, st }));
+                items.push(It { byte: g0, adv: (size * EMO_ADV).round(), g: None, emo: Some(png), space: false, ch: '\u{1F600}', st });
+                items.extend(gr.char_indices().skip(1).map(|(j, ch)| It { byte: g0 + j, adv: 0.0, g: None, emo: None, space: false, ch, st }));
                 prev = None;
                 continue;
             }
             for (j, c) in gr.char_indices() {
                 let byte = g0 + j;
-                if invisible(c) { items.push(It { byte, adv: 0.0, g: None, emo: None, space: false, st }); continue; }
+                if invisible(c) { items.push(It { byte, adv: 0.0, g: None, emo: None, space: false, ch: c, st }); continue; }
                 let face = Fonts::face_for(&st);
                 let sz = if st.code { size * 0.9 } else { size };
                 let (face, id) = fonts.glyph(face, if c == '\t' { ' ' } else { c });
-                let f = &fonts.faces[face as usize];
-                let s = f.as_scaled(sc(f, sz));
-                let mut adv = s.h_advance(id);
+                let (mut adv, units) = {
+                    let f = &fonts.faces[face as usize];
+                    let s = f.as_scaled(sc(f, sz));
+                    (s.h_advance(id), s.h_scale_factor())
+                };
                 if c == '\t' { adv *= 4.0; }
-                if let (Some((pf, pid, psz)), Some(last)) = (prev, items.last_mut()) {
-                    if pf == face && psz == sz { last.adv += s.kern(pid, id); }
+                if let Some((pf, pid, psz)) = prev {
+                    // Crénage (« AV », « Te », « y. ») : avance du glyphe précédent ajustée.
+                    if pf == face && psz == sz {
+                        let k = fonts.kern(face, pid, id) * units;
+                        if let Some(last) = items.iter_mut().rev().find(|t| t.g.is_some() || t.space) { last.adv += k; }
+                    }
                 }
                 prev = Some((face, id, sz));
                 let (col, a) = if st.hl { ([0x1d, 0x1d, 0x1f], 1.0) }
@@ -307,7 +377,7 @@ pub fn layout(fonts: &mut Fonts, text: &str, m: &md::Line, th: &Theme, width: f3
                     else if st.dim { (th.ink, if th.dark { 0.55 } else { 0.5 }) }
                     else { (th.ink, 1.0) };
                 let space = c.is_whitespace();
-                items.push(It { byte, adv, g: (!space).then_some((face, id, sz, col, a)), emo: None, space, st });
+                items.push(It { byte, adv, g: (!space).then_some((face, id, sz, col, a)), emo: None, space, ch: c, st });
             }
         }
     }
@@ -316,13 +386,23 @@ pub fn layout(fonts: &mut Fonts, text: &str, m: &md::Line, th: &Theme, width: f3
     // Les lignes suivantes d'un élément de liste s'alignent sur son texte (retrait suspendu).
     let hang_x = x0 + items.iter().take_while(|t| t.byte < m.hang).map(|t| t.adv).sum::<f32>();
     let cont_x0 = if m.hang > 0 && hang_x < max_x * 0.5 { hang_x } else { x0 };
+    // Caractère visible voisin (les marqueurs masqués, de largeur nulle, ne comptent pas).
+    let visible = |t: &It| t.adv > 0.0 || t.g.is_some();
+    // Bornée : une ligne de 100 000 espaces collées ne doit pas coûter un temps quadratique.
+    let next_ch = |i: usize| items[i + 1..].iter().take(8).find(|t| visible(t) && !t.space).map(|t| t.ch);
+    let prev_ch = |i: usize| items[..i].iter().rev().take(8).find(|t| visible(t) && !t.space).map(|t| t.ch);
     let mut breaks = vec![0usize];
     let (mut x, mut last_break) = (x0, None::<usize>);
     for i in 0..items.len() {
         let it = &items[i];
-        if it.space { x += it.adv; last_break = Some(i + 1); continue; }
+        if it.space && !no_break(it.ch) {
+            x += it.adv;
+            // Pas de coupure qui laisserait « ! », « » » ou « : » en début de ligne, ni « « » en fin de ligne.
+            if !next_ch(i).is_some_and(closer) && !prev_ch(i).is_some_and(opener) { last_break = Some(i + 1); }
+            continue;
+        }
         let rx0 = if breaks.len() > 1 { cont_x0 } else { x0 };
-        if (it.g.is_some() || it.emo.is_some()) && x + it.adv > max_x && x > rx0 + 0.5 {
+        if (it.g.is_some() || it.emo.is_some() || it.space) && x + it.adv > max_x && x > rx0 + 0.5 {
             let row_start = *breaks.last().unwrap();
             let b = match last_break { Some(b) if b > row_start && b <= i => b, _ => i };
             breaks.push(b);
@@ -330,6 +410,15 @@ pub fn layout(fonts: &mut Fonts, text: &str, m: &md::Line, th: &Theme, width: f3
             last_break = None;
         }
         x += it.adv;
+        // Coupure possible après un trait d'union entre deux lettres (mot-clé), un tiret long, ou une barre oblique
+        // d'adresse (pas entre les deux de « https:// »).
+        let after = match it.ch {
+            '-' | '\u{2010}' => prev_ch(i).is_some_and(char::is_alphanumeric) && next_ch(i).is_some_and(char::is_alphabetic),
+            '\u{2013}' | '\u{2014}' => next_ch(i).is_some(),
+            '/' => i + 1 < items.len() && items[i + 1].ch != '/' && !items[i + 1].space,
+            _ => false,
+        };
+        if after && it.g.is_some() { last_break = Some(i + 1); }
     }
 
     // 3. Positions.
@@ -342,7 +431,9 @@ pub fn layout(fonts: &mut Fonts, text: &str, m: &md::Line, th: &Theme, width: f3
     let mut emos = vec![];
     let mut segs: Vec<Seg> = vec![];
     let mut links = vec![];
+    let mut row_stop = Vec::with_capacity(breaks.len() + 1);
     for (r, w) in breaks.iter().enumerate() {
+        row_stop.push(stops.len() as u32);
         let y = pad_top + r as f32 * rh;
         let rx0 = if r > 0 { cont_x0 } else { x0 };
         rows.push(Row { y, h: rh, base: (y + (rh - asc - desc) / 2.0 + asc).round(), x0: rx0 });
@@ -370,14 +461,16 @@ pub fn layout(fonts: &mut Fonts, text: &str, m: &md::Line, th: &Theme, width: f3
         let byte = items.get(end).map_or(text.len(), |t| t.byte);
         stops.push(Stop { byte, x: x.min(max_x), row: r as u16, eol: end < items.len() });
     }
+    row_stop.push(stops.len() as u32);
     // Les espaces en fin de ligne affichée ne doivent pas dépasser à l'écran.
     for s in &mut segs { s.x1 = s.x1.min(max_x + 1.0); }
     // Liens : rectangles cliquables par ligne affichée.
     for l in &m.links {
         for (r, row) in rows.iter().enumerate() {
-            let xs: Vec<f32> = stops.iter().filter(|s| s.row == r as u16 && s.byte >= l.start && s.byte <= l.end).map(|s| s.x).collect();
-            if let (Some(a), Some(b)) = (xs.first(), xs.last()) {
-                if b - a > 1.0 { links.push((Rect { x: *a, y: row.y, w: b - a, h: row.h }, l.url.clone())); }
+            let mut xs = stops[row_stop[r] as usize..row_stop[r + 1] as usize].iter().filter(|s| s.byte >= l.start && s.byte <= l.end).map(|s| s.x);
+            if let Some(a) = xs.next() {
+                let b = xs.last().unwrap_or(a);
+                if b - a > 1.0 { links.push((Rect { x: a, y: row.y, w: b - a, h: row.h }, l.url.clone())); }
             }
         }
     }
@@ -390,28 +483,37 @@ pub fn layout(fonts: &mut Fonts, text: &str, m: &md::Line, th: &Theme, width: f3
         _ => None,
     };
     let h = pad_top + rows.len() as f32 * rh + pad_bot;
-    LineLayout { h, rows, stops, glyphs, emos, segs, deco: m.deco, level: m.level, links, check, unit, width }
+    LineLayout { h, rows, stops, row_stop, glyphs, emos, segs, deco: m.deco, level: m.level, links, check, unit, width }
 }
 
 impl LineLayout {
-    /// Abscisse et ligne affichée de l'octet `byte` ; `upstream` : fin de ligne affichée plutôt que début de la suivante.
-    pub fn caret(&self, byte: usize, upstream: bool) -> (f32, usize) {
-        let mut found: Option<&Stop> = None;
-        for s in &self.stops {
-            if s.byte == byte {
-                if s.eol == upstream { return (s.x, s.row as usize); }
-                found.get_or_insert(s);
-            } else if s.byte > byte { break; }
+    /// Arrêts de la ligne affichée `r`.
+    fn row_stops(&self, r: usize) -> &[Stop] {
+        let r = r.min(self.rows.len().saturating_sub(1));
+        match (self.row_stop.get(r), self.row_stop.get(r + 1)) {
+            (Some(&a), Some(&b)) => &self.stops[a as usize..b as usize],
+            _ => &[],
         }
-        let s = found.or_else(|| self.stops.iter().rev().find(|s| s.byte <= byte)).or(self.stops.last());
+    }
+
+    /// Abscisse et ligne affichée de l'octet `byte` ; `upstream` : fin de ligne affichée plutôt que début de la suivante.
+    /// Les arrêts sont rangés par octet croissant : recherche dichotomique.
+    pub fn caret(&self, byte: usize, upstream: bool) -> (f32, usize) {
+        let i = self.stops.partition_point(|s| s.byte < byte);
+        let mut found: Option<&Stop> = None;
+        for s in self.stops[i..].iter().take_while(|s| s.byte == byte) {
+            if s.eol == upstream { return (s.x, s.row as usize); }
+            found.get_or_insert(s);
+        }
+        let s = found.or_else(|| self.stops[..i].last()).or(self.stops.last());
         s.map_or((0.0, 0), |s| (s.x, s.row as usize))
     }
 
     /// Octet le plus proche du point (x, y relatif au haut de la ligne) et s'il est en fin de ligne affichée.
     pub fn hit(&self, x: f32, y: f32) -> (usize, bool) {
-        let r = self.rows.iter().rposition(|r| y >= r.y).unwrap_or(0) as u16;
+        let r = self.rows.partition_point(|r| r.y <= y).saturating_sub(1);
         let mut best: Option<(f32, &Stop)> = None;
-        for s in self.stops.iter().filter(|s| s.row == r) {
+        for s in self.row_stops(r) {
             let d = (s.x - x).abs();
             // À égalité (marqueurs masqués), on préfère la position la plus à droite dans le texte.
             if best.is_none_or(|(bd, _)| d <= bd + 0.01) { best = Some((d, s)); }
@@ -421,17 +523,16 @@ impl LineLayout {
 
     /// Octet de début et de fin de la ligne affichée `r`.
     pub fn row_bounds(&self, r: usize) -> (usize, usize) {
-        let mut it = self.stops.iter().filter(|s| s.row as usize == r);
-        let a = it.next().map_or(0, |s| s.byte);
-        let b = it.last().map_or(a, |s| s.byte);
-        (a, b)
+        let st = self.row_stops(r);
+        let a = st.first().map_or(0, |s| s.byte);
+        (a, st.last().map_or(a, |s| s.byte))
     }
 
     /// Abscisses de début et de fin de la ligne affichée `r`.
     pub fn row_x(&self, r: usize) -> (f32, f32) {
-        let mut it = self.stops.iter().filter(|s| s.row as usize == r).map(|s| s.x);
-        let a = it.next().unwrap_or(0.0);
-        (a, it.last().unwrap_or(a))
+        let st = self.row_stops(r);
+        let a = st.first().map_or(0.0, |s| s.x);
+        (a, st.last().map_or(a, |s| s.x))
     }
 }
 
@@ -504,7 +605,7 @@ impl Canvas<'_> {
         } }
     }
 
-    fn glyph(&mut self, b: &Bmp, x: i32, y: i32, c: Rgb, a: f32, clip: (i32, i32)) {
+    fn glyph(&mut self, b: &Bmp, x: i32, y: i32, c: Rgb, a: f32, clip: (i32, i32), lut: &[u8; 256]) {
         let a = (a * 256.0) as u32;
         for gy in 0..b.h {
             let py = y + b.top + gy as i32;
@@ -513,7 +614,7 @@ impl Canvas<'_> {
             // Plage de colonnes visibles de la ligne du glyphe.
             let (gx0, gx1) = ((-x0).max(0) as usize, ((self.w as i32 - x0).max(0) as usize).min(b.w));
             for gx in gx0..gx1 {
-                let cov = b.cov[gy * b.w + gx] as u32;
+                let cov = lut[b.cov[gy * b.w + gx] as usize] as u32;
                 if cov != 0 { self.mix((x0 + gx as i32) as usize, py as usize, c, (cov * a + 127) / 255); }
             }
         }
@@ -536,6 +637,8 @@ impl Canvas<'_> {
         }
     }
 }
+
+fn luma(c: Rgb) -> f32 { 0.299 * c[0] as f32 + 0.587 * c[1] as f32 + 0.114 * c[2] as f32 }
 
 /// Sélection à dessiner sur une ligne : octets `[a, b)`, et `nl` si elle continue sur la ligne suivante.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -604,18 +707,24 @@ pub fn draw(fonts: &mut Fonts, cv: &mut Canvas, l: &LineLayout, ox: f32, oy: f32
         }
         _ => {}
     }
-    // Texte.
+    // Lignes affichées hors de la zone à dessiner (ligne immense, en partie visible) : rien à faire.
+    let out = |r: u16| { let row = l.rows[r as usize]; oy + row.y > clip.1 as f32 + row.h || oy + row.y + 2.0 * row.h < clip.0 as f32 };
+    // Texte : courbe de contraste selon que l'encre est foncée ou claire (texte surligné en noir sur papier sombre).
+    let (lut_dark, lut_light) = (fonts.lut_dark_ink, fonts.lut_light_ink);
     for g in &l.glyphs {
+        if out(g.row) { continue; }
         let row = l.rows[g.row as usize];
         let x = ox + g.x;
         let xi = x.floor();
         let sub = ((x - xi) * 4.0) as u8 & 3;
         let k = GKey { face: g.face, id: g.id, size: (g.size * 64.0) as u32, sub };
         let y = (oy + row.base).round() as i32;
-        cv.glyph(fonts.bmp(k), xi as i32, y, g.col, g.a, clip);
+        let lut = if luma(g.col) < 128.0 { &lut_dark } else { &lut_light };
+        cv.glyph(fonts.bmp(k), xi as i32, y, g.col, g.a, clip, lut);
     }
     // Emojis.
     for e in &l.emos {
+        if out(e.row) { continue; }
         let side = (e.size * EMO_SIDE).round();
         let row = l.rows[e.row as usize];
         let x = (ox + e.x + (e.size * EMO_ADV).round() / 2.0 - side / 2.0).round() as i32;
@@ -687,6 +796,62 @@ mod tests {
         assert!(x2 - x1 > 10.0);
         assert_eq!(l.hit(x1 + 2.0, 5.0).0, 1);
         assert_eq!(l.hit(x2 - 2.0, 5.0).0, 9);
+    }
+
+    #[test]
+    fn opentype_kerning_is_applied() {
+        let mut f = Fonts::load();
+        let (a, v, b) = (f.glyph(0, 'A').1, f.glyph(0, 'V').1, f.glyph(0, 'B').1);
+        assert!(f.kern(0, a, v) < -10.0, "Inter crène « AV » dans sa table GPOS");
+        assert!(f.kern(0, a, b) == 0.0);
+        let w = |t: &str, f: &mut Fonts| layout(f, t, &md::parse(t, None, false, false), &theme(16.0), 1000.0, false).row_x(0).1;
+        assert!(w("AVAV", &mut f) < w("AVAV", &mut Fonts { gpos: vec![], ..Fonts::load() }) - 1.0);
+    }
+
+    /// Texte de chaque ligne affichée après mise en page sur `width` pixels.
+    fn rows_of(t: &str, width: f32) -> Vec<String> {
+        let mut f = Fonts::load();
+        let l = layout(&mut f, t, &md::parse(t, None, false, false), &theme(16.0), width, false);
+        (0..l.rows.len()).map(|r| { let (a, b) = l.row_bounds(r); t[a..b].to_string() }).collect()
+    }
+
+    #[test]
+    fn line_breaking_rules() {
+        // Espace insécable avant « ! » : jamais séparés ; espace ordinaire avant « ? » : pas de « ? » en début de ligne.
+        for t in ["Bonjour tout le monde\u{A0}!", "Bonjour tout le monde ?"] {
+            for w in [90.0, 110.0, 130.0, 150.0, 170.0, 190.0] {
+                for r in rows_of(t, w) { assert!(!r.starts_with(['!', '?', '\u{A0}']), "{t:?} sur {w} : {r:?}"); }
+            }
+        }
+        // Trait d'union : coupure après lui plutôt qu'au milieu d'un mot.
+        let r = rows_of("un mot-clé important", 72.0);
+        assert!(r.iter().any(|r| r.ends_with("mot-")), "{r:?}");
+        // Adresse : coupure après une barre oblique, jamais entre les deux de « https:// ».
+        let r = rows_of("https://exemple.fr/chemin/vers/une/page", 120.0);
+        assert!(r.len() > 1 && r.iter().all(|r| !r.ends_with("https:/")) && r[0].ends_with('/'), "{r:?}");
+    }
+
+    #[test]
+    fn long_line_lookups_match_scan() {
+        // Ligne immense sans espace (texte collé) : les recherches dichotomiques donnent les mêmes résultats qu'un parcours.
+        let mut f = Fonts::load();
+        let t: String = "abc**gras** déf 😀 ".repeat(150) + &"x".repeat(3000);
+        let l = layout(&mut f, &t, &md::parse(&t, None, false, false), &theme(16.0), 300.0, false);
+        assert!(l.rows.len() > 40);
+        for byte in (0..t.len()).filter(|b| t.is_char_boundary(*b)).step_by(7) {
+            for up in [false, true] {
+                let scan = l.stops.iter().find(|s| s.byte == byte && s.eol == up).or_else(|| l.stops.iter().find(|s| s.byte == byte))
+                    .or_else(|| l.stops.iter().rev().find(|s| s.byte <= byte)).unwrap();
+                assert_eq!(l.caret(byte, up), (scan.x, scan.row as usize), "octet {byte}");
+            }
+        }
+        for r in 0..l.rows.len() {
+            let mut it = l.stops.iter().filter(|s| s.row as usize == r);
+            let first = it.next().unwrap();
+            assert_eq!(l.row_bounds(r), (first.byte, it.last().unwrap_or(first).byte));
+            let y = l.rows[r].y + 2.0;
+            assert_eq!(l.hit(-5.0, y).0, first.byte);
+        }
     }
 
     /// Mesures : `STICKIT_BENCH=1 cargo test --release bench -- --nocapture`.
