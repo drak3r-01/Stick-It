@@ -16,7 +16,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, HCBT_CREATEWND, KillTimer, SetTimer, SetWindowsHookExW, WH_CBT, WM_PAINT,
-    WM_NCDESTROY, WM_SHOWWINDOW, WM_TIMER, EnumWindows, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
+    WM_NCDESTROY, WM_SHOWWINDOW, WM_TIMER, EnumWindows, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetTopWindow, GetWindow, GW_HWNDNEXT, GetWindowLongPtrW, GetWindowRect, HWND_BOTTOM, HWND_TOPMOST,
     IsIconic, IsWindow, IsWindowVisible, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
     WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
@@ -286,7 +286,8 @@ unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, h: HWND, _: i3
 unsafe extern "system" fn on_minimize(_: HWINEVENTHOOK, _: u32, h: HWND, _: i32, _: i32, _: u32, _: u32) {
     if !unsafe { app_like(h) } { return; }
     MINIMIZED_AT.with(|m| m.set(Some(std::time::Instant::now())));
-    slint::Timer::single_shot(MINIMIZE_ANIMATION + std::time::Duration::from_millis(20), refresh_desktop);
+    // Contrôles rapprochés : le bureau peut passer devant les notes peu après le début (Win+D).
+    for ms in [60, 150, MINIMIZE_ANIMATION.as_millis() as u64 + 20] { slint::Timer::single_shot(std::time::Duration::from_millis(ms), refresh_desktop); }
 }
 
 /// Durée de l'animation de réduction d'une fenêtre (environ 250 ms sous Windows 10/11).
@@ -297,7 +298,12 @@ fn refresh_desktop() {
     // Une fenêtre qui se réduit compte comme réduite dès le début de son animation : passées devant à cet instant,
     // les notes recouvriraient la fenêtre qui rétrécit. Restées au fond, elles se découvrent derrière elle comme
     // derrière toute fenêtre ; elles passent devant à la fin de l'animation (contrôle programmé par `on_minimize`).
-    if showing && !SHOWING.load(Ordering::Relaxed) && MINIMIZED_AT.with(|m| m.get()).is_some_and(|t| t.elapsed() < MINIMIZE_ANIMATION) { return; }
+    // Pas d'attente quand le bureau est déjà passé devant elles (Win+D) : elles seraient cachées pendant ce temps.
+    if showing && !SHOWING.load(Ordering::Relaxed) && MINIMIZED_AT.with(|m| m.get()).is_some_and(|t| t.elapsed() < MINIMIZE_ANIMATION) {
+        let covered = desktop_above_notes();
+        if crate::note::profiling() { eprintln!("réduction en cours, bureau devant les notes : {covered}"); }
+        if !covered { return; }
+    }
     set_desktop_shown(showing);
 }
 
@@ -322,11 +328,20 @@ fn set_desktop_shown(showing: bool) {
         // Chaque note passe tout en haut (TOPMOST) ou tout au fond (BOTTOM) : on les prend de la plus basse à la plus
         // haute pour TOPMOST, de la plus haute à la plus basse pour BOTTOM, et leur ordre entre elles ne change pas.
         moved.sort_by_key(|&(rank, _)| rank);
+        if moved.is_empty() { return; }
+        let order: Vec<HWND> = moved.iter().map(|&(_, h)| h).collect();
         if showing { moved.reverse(); }
         let after = if showing { HWND_TOPMOST } else { HWND_BOTTOM };
         for (_, h) in moved {
             unsafe { let _ = SetWindowPos(h, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
         }
+        // Windows ne range pas toujours dans l'ordre demandé des fenêtres possédées qui deviennent TOPMOST (mesuré sur
+        // le banc) : on rétablit l'ordre d'avant en glissant chaque note juste sous la précédente, comme `raise_note`.
+        RAISING.with(|r| r.set(true));
+        for w in order.windows(2) {
+            unsafe { let _ = SetWindowPos(w[1], Some(w[0]), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+        }
+        RAISING.with(|r| r.set(false));
     });
     let menu = HWND(MENU.with(|m| m.get()) as *mut _);
     unsafe { if IsWindow(Some(menu)).as_bool() && IsWindowVisible(menu).as_bool() { let _ = SetWindowPos(menu, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
@@ -363,11 +378,26 @@ unsafe fn app_like(h: HWND) -> bool {
         if h.0.is_null() || GetWindow(h, GW_OWNER).is_ok_and(|o| !o.0.is_null()) { return false; }
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
         if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 { return false; }
-        let mut name = [0u16; 64];
-        let n = GetClassNameW(h, &mut name).max(0) as usize;
-        let class = String::from_utf16_lossy(&name[..n]);
-        !matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "XamlExplorerHostIslandWindow" | "Windows.UI.Core.CoreWindow")
+        !matches!(class_name(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "XamlExplorerHostIslandWindow" | "Windows.UI.Core.CoreWindow")
     }
+}
+
+fn class_name(h: HWND) -> String {
+    let mut name = [0u16; 64];
+    let n = unsafe { GetClassNameW(h, &mut name) }.max(0) as usize;
+    String::from_utf16_lossy(&name[..n])
+}
+
+/// Le bureau est-il passé devant les notes (Win+D le met au premier plan) ? Les notes restées au fond n'y sont plus visibles.
+fn desktop_above_notes() -> bool {
+    let notes: Vec<isize> = NOTES.with(|n| n.borrow().iter().filter(|e| e.1).map(|e| e.0).collect());
+    let mut w = unsafe { GetTopWindow(None) };
+    while let Ok(h) = w {
+        if notes.contains(&(h.0 as isize)) { return false; }
+        if unsafe { IsWindowVisible(h) }.as_bool() && matches!(class_name(h).as_str(), "Progman" | "WorkerW") { return true; }
+        w = unsafe { GetWindow(h, GW_HWNDNEXT) };
+    }
+    false
 }
 
 /// Une seule instance : la seconde réveille la première (qui affiche ses notes) puis s'arrête.
