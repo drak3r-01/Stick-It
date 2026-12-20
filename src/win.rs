@@ -10,6 +10,7 @@ use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
 use windows::Win32::System::Threading::{CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, GetCurrentThreadId, INFINITE, OpenEventW, SetEvent, WaitForSingleObject};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
+use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 use windows::Win32::UI::Shell::{
     DefSubclassProc, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, RemoveWindowSubclass, SIGDN_FILESYSPATH,
     SetWindowSubclass, ShellExecuteW,
@@ -294,7 +295,9 @@ unsafe extern "system" fn on_minimize(_: HWINEVENTHOOK, _: u32, h: HWND, _: i32,
 const MINIMIZE_ANIMATION: std::time::Duration = std::time::Duration::from_millis(300);
 
 fn refresh_desktop() {
-    let showing = !any_app_window();
+    // Une fenêtre qui reste affichée au Win+D (fenêtre « toujours au-dessus », outil du fabricant…) ferait croire
+    // qu'une application est ouverte : le bureau mis au premier plan et passé devant les notes suffit alors.
+    let showing = !any_app_window() || (foreground_is_desktop() && desktop_above_notes());
     // Une fenêtre qui se réduit compte comme réduite dès le début de son animation : passées devant à cet instant,
     // les notes recouvriraient la fenêtre qui rétrécit. Restées au fond, elles se découvrent derrière elle comme
     // derrière toute fenêtre ; elles passent devant à la fin de l'animation (contrôle programmé par `on_minimize`).
@@ -351,7 +354,11 @@ fn set_desktop_shown(showing: bool) {
 fn any_app_window() -> bool {
     unsafe extern "system" fn each(h: HWND, found: LPARAM) -> windows::core::BOOL {
         unsafe {
-            if is_app_window(h) { *(found.0 as *mut bool) = true; return false.into(); }
+            if is_app_window(h) {
+                if crate::note::profiling() { eprintln!("fenêtre d'application visible : {}", class_name(h)); }
+                *(found.0 as *mut bool) = true;
+                return false.into();
+            }
         }
         true.into()
     }
@@ -386,6 +393,10 @@ fn class_name(h: HWND) -> String {
     let mut name = [0u16; 64];
     let n = unsafe { GetClassNameW(h, &mut name) }.max(0) as usize;
     String::from_utf16_lossy(&name[..n])
+}
+
+fn foreground_is_desktop() -> bool {
+    matches!(class_name(unsafe { GetForegroundWindow() }).as_str(), "Progman" | "WorkerW")
 }
 
 /// Le bureau est-il passé devant les notes (Win+D le met au premier plan) ? Les notes restées au fond n'y sont plus visibles.
