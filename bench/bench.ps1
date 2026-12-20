@@ -56,6 +56,20 @@ public class M { [DllImport("user32.dll")] public static extern void mouse_event
     return ok;
   }
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+  // ShowWindow sur la première fenêtre visible d'une classe donnée (6 : réduire, 3 : agrandir).
+  public static bool ShowByClass(string cls, int cmd) {
+    bool ok = false;
+    EnumWindows((h, l) => {
+      var c = new System.Text.StringBuilder(64); GetClassName(h, c, 64);
+      if (!ok && IsWindowVisible(h) && c.ToString() == cls) { ok = true; ShowWindow(h, cmd); }
+      return true;
+    }, IntPtr.Zero);
+    return ok;
+  }
+  [StructLayout(LayoutKind.Sequential)] struct AI { public int Size, MinAnimate; }
+  [DllImport("user32.dll")] static extern bool SystemParametersInfo(int a, int b, ref AI p, int c);
+  // Animation de réduction / restauration des fenêtres (souvent coupée sur la VM du banc).
+  public static bool MinAnimate(bool on) { var a = new AI { Size = 8, MinAnimate = on ? 1 : 0 }; return SystemParametersInfo(0x49, 8, ref a, 0); }
   // Rectangle de la fenêtre principale d'un processus (visible, pas une fenêtre d'outil) : le gestionnaire.
   public static string MainRect(int pid) {
     string res = "";
@@ -263,6 +277,25 @@ $r.z_bloc_notes_deplace = [M]::MoveByClass("Notepad", 0, 500, 390, 200); Start-S
 TestOrdre "appli"
 Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
 
+# Bureau affiché, deux notes qui se chevauchent : une application qui s'ouvre sans les couvrir (notes au fond), puis
+# se réduit (notes devant le bureau), ne doit pas inverser leur ordre. Essai avec chacune des deux notes devant.
+function TestBascule($tag, $y, $idees) {
+  & Clean; Drag 470 417 470 300; Start-Sleep -Milliseconds 500
+  & Clean; Click 550 $y; Start-Sleep -Milliseconds 500
+  $np = Start-Process notepad -PassThru; Start-Sleep 2
+  [void][M]::MoveByClass("Notepad", 0, 500, 390, 200); Start-Sleep 2
+  $r["bascule_${tag}_appli"] = [M]::TopAt(550, 350)
+  $r["bascule_${tag}_appli_ok"] = (($r["bascule_${tag}_appli"] -like "400,80,*") -eq $idees)
+  Shot "7e-bascule-$tag"
+  [void][M]::ShowByClass("Notepad", 6); Start-Sleep 2
+  $r["bascule_${tag}_bureau"] = [M]::TopAt(550, 350)
+  $r["bascule_${tag}_bureau_ok"] = (($r["bascule_${tag}_bureau"] -like "400,80,*") -eq $idees)
+  Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
+  & Clean; Drag 470 300 470 417; Start-Sleep -Milliseconds 500
+}
+TestBascule "idees" 95 $true
+TestBascule "emojis" 500 $false
+
 # Afficher le bureau (Win+D, geste à trois doigts) : les notes doivent rester visibles, devant le bureau, puis
 # redescendre derrière les fenêtres quand elles reviennent. Un Bloc-notes agrandi sert de fenêtre à réduire ;
 # la note « Idées » (non épinglée, 400,80) sert de témoin.
@@ -270,7 +303,15 @@ function TestBureau($tag) {
   $np = Start-Process notepad -PassThru -WindowStyle Maximized; Start-Sleep 3; Clean
   $r["${tag}_sous_bloc_notes"] = -not (NoteVisible 550 250)
   Shot "9a-$tag-bloc-notes"
-  if ($tag -eq "avec") { Taskbar "bloc_notes" }
+  if ($tag -eq "avec") {
+    Taskbar "bloc_notes"
+    # Rafale : le Bloc-notes agrandi se réduit (animation activée) ; les notes doivent se découvrir derrière lui,
+    # sans passer devant pendant l'animation.
+    $r.animation_reduction = [M]::MinAnimate($true)
+    BurstStart 380 60 340 340 1200; [void][M]::ShowByClass("Notepad", 6); Start-Sleep -Milliseconds 1300; BurstSave "reduction"
+    $r.reduction_visible = NoteVisible 550 250
+    [void][M]::MinAnimate($false); [void][M]::ShowByClass("Notepad", 3); Start-Sleep 2; & Clean
+  }
   (New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 3
   $r["${tag}_visible_apres_toggledesktop"] = NoteVisible 550 250
   Write-Host "Ordre Z après ToggleDesktop ($tag) :"; Write-Host ([M]::ZOrder(550, 250)); Shot "9b-$tag-bureau-com"
@@ -280,7 +321,9 @@ function TestBureau($tag) {
   if ($tag -eq "avec") { BurstSave "restauration" }
   $r["${tag}_cachee_apres_restauration"] = -not (NoteVisible 550 250)
   Shot "9c-$tag-restaure-com"
+  if ($tag -eq "avec") { BurstStart 380 60 340 340 1200 }
   [M]::WinD(); Start-Sleep 3
+  if ($tag -eq "avec") { BurstSave "win-d" }
   $r["${tag}_visible_apres_win_d"] = NoteVisible 550 250
   if ($tag -eq "avec") { Taskbar "apres_win_d" }
   Write-Host "Ordre Z après Win+D ($tag) :"; Write-Host ([M]::ZOrder(550, 250)); Shot "9d-$tag-bureau-win-d"
