@@ -287,7 +287,7 @@ unsafe extern "system" fn on_minimize(_: HWINEVENTHOOK, _: u32, h: HWND, _: i32,
     if !unsafe { app_like(h) } { return; }
     MINIMIZED_AT.with(|m| m.set(Some(std::time::Instant::now())));
     // Contrôles rapprochés : le bureau peut passer devant les notes peu après le début (Win+D).
-    for ms in [60, 150, MINIMIZE_ANIMATION.as_millis() as u64 + 20] { slint::Timer::single_shot(std::time::Duration::from_millis(ms), refresh_desktop); }
+    for ms in [10, 20, 30, 45, 60, 100, 150, MINIMIZE_ANIMATION.as_millis() as u64 + 20] { slint::Timer::single_shot(std::time::Duration::from_millis(ms), refresh_desktop); }
 }
 
 /// Durée de l'animation de réduction d'une fenêtre (environ 250 ms sous Windows 10/11).
