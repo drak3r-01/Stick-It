@@ -334,6 +334,22 @@ function TestBureau($tag) {
 }
 TestBureau "avec"
 
+# Fenêtres qui restent affichées au Win+D (toujours au-dessus, ou sans bouton Réduire, comme certains outils de
+# fabricant sur les portables) : les notes doivent quand même passer devant le bureau.
+function TestFantome($tag, $opts) {
+  $np = Start-Process notepad -PassThru -WindowStyle Maximized; Start-Sleep 3; & Clean
+  $ps = "Add-Type -A System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.StartPosition = 'Manual'; `$f.Location = '900,520'; `$f.Size = '300,180'; `$f.Text = 'Fantome'; $opts; [void]`$f.ShowDialog()"
+  $fp = Start-Process powershell -ArgumentList "-NoProfile", "-Command", $ps -PassThru; Start-Sleep 4
+  [M]::WinD(); Start-Sleep 3
+  $r["fantome_${tag}_reste_visible"] = ([M]::Probe(1050, 600) -like "*pid $($fp.Id)")
+  $r["fantome_${tag}_note_visible"] = NoteVisible 550 250
+  Shot "9f-fantome-$tag"
+  [M]::WinD(); Start-Sleep 2
+  Stop-Process -Id $fp.Id -Force -ErrorAction SilentlyContinue; Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
+}
+TestFantome "devant" "`$f.TopMost = `$true"
+TestFantome "sans_reduire" "`$f.MinimizeBox = `$false"
+
 # Seconde instance : réveille la première, qui affiche le gestionnaire.
 Start-Process $Exe; Start-Sleep 3; Shot "8-gestionnaire"; Taskbar "gestionnaire"
 # Gestionnaire : masquer la note « Idées » (3e ligne) avec l'œil, puis la réafficher.
