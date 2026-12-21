@@ -10,12 +10,14 @@ export component Tray inherits SystemTrayIcon {
     tooltip: "Stick-It";
     title: "Stick-It";
     callback command(string);
+    in property <bool> autostart;
     clicked => { root.command("manager"); }
     Menu {
         MenuItem { title: "Nouvelle note"; activated => { root.command("new"); } }
         MenuItem { title: "Afficher toutes les notes"; activated => { root.command("show-all"); } }
         MenuItem { title: "Gérer les notes…"; activated => { root.command("manager"); } }
         MenuSeparator { }
+        MenuItem { title: root.autostart ? "✓ Démarrer avec Windows" : "Démarrer avec Windows"; activated => { root.command("autostart"); } }
         MenuItem { title: "Quitter Stick-It"; activated => { root.command("quit"); } }
     }
 }

@@ -22,6 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     STYLESTRUCT, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
     WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, REG_SZ};
 use windows::core::{HSTRING, PCWSTR, w};
 
 fn hwnd(win: &winit::window::Window) -> Option<HWND> {
@@ -453,4 +454,22 @@ pub fn pick_folder(start: &Path) -> Option<PathBuf> {
 /// Ouvre un lien ou un dossier avec l'application par défaut.
 pub fn open(target: &str) {
     unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(target), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL); }
+}
+
+const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
+
+/// Stick-It se lance-t-il à l'ouverture de session Windows ? (clé `Run` de l'utilisateur, sans droits d'administrateur)
+pub fn autostart() -> bool {
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Stick-It"), RRF_RT_REG_SZ, None, None, None).is_ok() }
+}
+
+/// Active ou désactive le démarrage avec Windows.
+pub fn set_autostart(on: bool) {
+    unsafe {
+        if !on { let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Stick-It")); return; }
+        let Ok(exe) = std::env::current_exe() else { return };
+        // Guillemets : le chemin peut contenir des espaces.
+        let cmd: Vec<u16> = format!("\"{}\"", exe.display()).encode_utf16().chain([0]).collect();
+        let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Stick-It"), REG_SZ.0, Some(cmd.as_ptr().cast()), (cmd.len() * 2) as u32);
+    }
 }
