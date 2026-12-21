@@ -1,0 +1,609 @@
+    0.0 ms show note
+    3.8 ms refresh: 2.5252ms
+    5.5 ms refresh: 6.1µs
+    7.7 ms refresh: 4.8µs
+    9.4 ms show note
+   10.8 ms refresh: 212.9µs
+   12.2 ms refresh: 4.6µs
+   13.9 ms refresh: 3.1µs
+   15.3 ms show note
+   16.7 ms refresh: 333.9µs
+   18.2 ms refresh: 10.8µs
+   19.7 ms refresh: 5.8µs
+   21.4 ms show note
+   23.1 ms refresh: 733.1µs
+   24.8 ms refresh: 13.4µs
+   26.7 ms refresh: 6.9µs
+   29.3 ms created StickIt.Popup 0x3016a
+   43.0 ms cloaked 0x3016a
+   57.1 ms created StickIt.Popup 0x4006e
+   86.5 ms cloaked 0x4006e
+   90.8 ms created StickIt.Popup 0x30210
+  118.9 ms cloaked 0x30210
+  123.5 ms created StickIt.Popup 0x40074
+  444.7 ms cloaked 0x40074
+  449.7 ms created StickIt.Popup 0x500cc
+  466.8 ms created Window Class 0x3020c
+  482.9 ms desktop shown: true
+  483.8 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  485.7 ms note Resized(PhysicalSize { width: 330, height: 400 })
+  487.8 ms note Resized(PhysicalSize { width: 330, height: 400 })
+  490.8 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  492.7 ms note Resized(PhysicalSize { width: 300, height: 300 })
+  494.4 ms note Resized(PhysicalSize { width: 300, height: 300 })
+  497.5 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  499.9 ms note Resized(PhysicalSize { width: 280, height: 240 })
+  501.9 ms note Resized(PhysicalSize { width: 280, height: 240 })
+  507.7 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  509.7 ms note Resized(PhysicalSize { width: 300, height: 280 })
+  512.0 ms note Resized(PhysicalSize { width: 300, height: 280 })
+  514.5 ms refresh: 16.7µs
+  515.6 ms refresh: 8µs
+  516.5 ms refresh: 7.6µs
+  518.1 ms refresh: 569.8µs
+  519.1 ms refresh: 11.3µs
+  520.2 ms refresh: 6.2µs
+  521.2 ms refresh: 6.2µs
+  522.6 ms refresh: 408.6µs
+  524.0 ms refresh: 308.3µs
+  525.0 ms refresh: 6.1µs
+  526.1 ms refresh: 3.2µs
+  527.1 ms refresh: 3.5µs
+  528.3 ms refresh: 192.4µs
+  529.6 ms refresh: 139.8µs
+  530.7 ms refresh: 8.8µs
+  531.7 ms refresh: 4.9µs
+  532.7 ms refresh: 4.5µs
+  533.9 ms refresh: 57.5µs
+  537.1 ms refresh: 2.1552ms
+  538.4 ms note RedrawRequested
+  540.5 ms note RedrawRequested
+  542.7 ms note RedrawRequested
+  544.2 ms note RedrawRequested
+  618.5 ms uncloaked 0x30210 (painted: true)
+  638.2 ms uncloaked 0x3016a (painted: true)
+  639.6 ms uncloaked 0x40074 (painted: true)
+  640.8 ms uncloaked 0x4006e (painted: true)
+ 1068.5 ms note RedrawRequested
+ 1598.7 ms note RedrawRequested
+ 2128.9 ms note RedrawRequested
+ 2659.1 ms note RedrawRequested
+ 3189.3 ms note RedrawRequested
+ 3719.5 ms note RedrawRequested
+ 4250.0 ms note RedrawRequested
+ 4780.4 ms note RedrawRequested
+ 5311.0 ms note RedrawRequested
+ 5841.4 ms note RedrawRequested
+ 6371.7 ms note RedrawRequested
+ 6902.2 ms note RedrawRequested
+ 7432.6 ms note RedrawRequested
+ 7963.2 ms note RedrawRequested
+ 8493.5 ms note RedrawRequested
+ 9024.0 ms note RedrawRequested
+22084.3 ms desktop shown: false
+22445.2 ms desktop shown: true
+23087.5 ms note RedrawRequested
+24895.8 ms note RedrawRequested
+25228.9 ms refresh: 712.3µs
+25230.1 ms note RedrawRequested
+25231.6 ms refresh: 209.6µs
+25232.8 ms note RedrawRequested
+25760.3 ms note RedrawRequested
+25962.6 ms refresh: 18.3µs
+25963.7 ms note RedrawRequested
+25970.2 ms refresh: 183.4µs
+25979.1 ms note RedrawRequested
+25986.4 ms refresh: 104.2µs
+25994.2 ms note RedrawRequested
+26015.5 ms refresh: 153.9µs
+26016.6 ms note RedrawRequested
+26033.7 ms refresh: 106.5µs
+26034.7 ms note RedrawRequested
+26049.8 ms refresh: 106.3µs
+26050.8 ms note RedrawRequested
+26079.4 ms refresh: 147.9µs
+26080.4 ms note RedrawRequested
+26127.2 ms refresh: 143.1µs
+26128.2 ms note RedrawRequested
+26174.6 ms refresh: 149µs
+26175.5 ms note RedrawRequested
+26178.6 ms refresh: 101.1µs
+26189.7 ms note RedrawRequested
+26206.4 ms refresh: 231.8µs
+26207.4 ms note RedrawRequested
+26237.2 ms refresh: 135µs
+26238.2 ms note RedrawRequested
+26253.5 ms refresh: 109.9µs
+26254.6 ms note RedrawRequested
+26300.8 ms refresh: 137.8µs
+26301.8 ms note RedrawRequested
+26347.5 ms refresh: 169.8µs
+26348.5 ms note RedrawRequested
+26879.1 ms note RedrawRequested
+27409.5 ms note RedrawRequested
+27547.8 ms refresh: 297µs
+27548.7 ms note RedrawRequested
+27613.4 ms refresh: 192.5µs
+27614.5 ms note RedrawRequested
+27658.0 ms refresh: 170.3µs
+27659.1 ms note RedrawRequested
+27699.7 ms refresh: 171.4µs
+27700.8 ms note RedrawRequested
+27753.1 ms refresh: 185.4µs
+27754.1 ms note RedrawRequested
+27799.6 ms refresh: 168.4µs
+27800.6 ms note RedrawRequested
+27847.0 ms refresh: 193.8µs
+27848.0 ms note RedrawRequested
+27895.0 ms refresh: 241.1µs
+27896.1 ms note RedrawRequested
+27935.7 ms refresh: 16.4µs
+27989.3 ms refresh: 16.1µs
+28036.0 ms refresh: 17.6µs
+28077.6 ms refresh: 55.5µs
+28078.7 ms note RedrawRequested
+28952.7 ms refresh: 419.7µs
+28953.8 ms note RedrawRequested
+29865.8 ms note RedrawRequested
+30170.6 ms note RedrawRequested
+30235.8 ms cloaked 0x500cc
+30243.1 ms note RedrawRequested
+30328.5 ms uncloaked 0x500cc (painted: true)
+32400.8 ms note RedrawRequested
+32476.5 ms cloaked 0x500cc
+32482.0 ms note RedrawRequested
+32539.0 ms uncloaked 0x500cc (painted: true)
+33888.0 ms note RedrawRequested
+33962.8 ms note RedrawRequested
+35555.4 ms refresh: 96.8µs
+35556.7 ms note RedrawRequested
+35890.9 ms note RedrawRequested
+36086.9 ms note RedrawRequested
+36222.9 ms note RedrawRequested
+36287.4 ms cloaked 0x500cc
+36292.9 ms note RedrawRequested
+36348.4 ms uncloaked 0x500cc (painted: true)
+36617.0 ms note RedrawRequested
+37147.4 ms note RedrawRequested
+37677.6 ms note RedrawRequested
+38103.6 ms note RedrawRequested
+38207.8 ms note RedrawRequested
+38435.2 ms refresh: 369.9µs
+38436.4 ms note RedrawRequested
+38966.6 ms note RedrawRequested
+39129.1 ms refresh: 20.1µs
+39131.0 ms cloaked 0x500cc
+39182.2 ms uncloaked 0x500cc (painted: true)
+39208.4 ms note RedrawRequested
+39497.0 ms note RedrawRequested
+40027.8 ms note RedrawRequested
+40558.1 ms note RedrawRequested
+40808.4 ms refresh: 680.4µs
+40809.9 ms note RedrawRequested
+42801.8 ms refresh: 461.3µs
+42803.3 ms cloaked 0x500cc
+42809.5 ms note RedrawRequested
+42854.5 ms uncloaked 0x500cc (painted: true)
+42872.6 ms note RedrawRequested
+44956.7 ms note RedrawRequested
+45290.9 ms refresh: 307.3µs
+45292.1 ms note RedrawRequested
+45655.0 ms refresh: 236.7µs
+45656.1 ms note RedrawRequested
+46186.5 ms note RedrawRequested
+46548.0 ms note RedrawRequested
+46549.1 ms note RedrawRequested
+46717.0 ms note RedrawRequested
+46872.0 ms refresh: 472.7µs
+46873.4 ms refresh: 122.5µs
+46874.5 ms note RedrawRequested
+46875.3 ms note RedrawRequested
+47105.9 ms note RedrawRequested
+47405.0 ms note RedrawRequested
+47635.7 ms note RedrawRequested
+47831.4 ms note RedrawRequested
+47878.3 ms note RedrawRequested
+47893.8 ms note RedrawRequested
+47925.2 ms note RedrawRequested
+47940.5 ms note RedrawRequested
+47955.5 ms note RedrawRequested
+47972.5 ms note RedrawRequested
+48004.4 ms note RedrawRequested
+48035.5 ms note RedrawRequested
+48050.3 ms note RedrawRequested
+48465.9 ms note RedrawRequested
+48901.5 ms note RedrawRequested
+48996.4 ms note RedrawRequested
+49239.5 ms refresh: 166.7µs
+49241.0 ms refresh: 219.8µs
+49242.1 ms note RedrawRequested
+49243.1 ms note RedrawRequested
+49297.9 ms note RedrawRequested
+49772.4 ms note RedrawRequested
+50303.0 ms note RedrawRequested
+50581.5 ms note RedrawRequested
+50582.7 ms note RedrawRequested
+50833.4 ms note RedrawRequested
+50913.2 ms refresh: 202.7µs
+50914.8 ms refresh: 188.8µs
+50915.8 ms note RedrawRequested
+50916.8 ms note RedrawRequested
+51445.9 ms note RedrawRequested
+51976.3 ms note RedrawRequested
+52325.4 ms note RedrawRequested
+52326.5 ms note RedrawRequested
+52506.6 ms note RedrawRequested
+52668.4 ms refresh: 324.1µs
+52669.7 ms note RedrawRequested
+52671.2 ms refresh: 207.5µs
+52672.5 ms note RedrawRequested
+53200.0 ms note RedrawRequested
+53730.3 ms note RedrawRequested
+54116.5 ms note RedrawRequested
+54260.9 ms note RedrawRequested
+54497.1 ms note RedrawRequested
+54987.0 ms note RedrawRequested
+55517.1 ms note RedrawRequested
+55869.6 ms desktop shown: false
+55878.8 ms refresh: 1.2731ms
+55881.4 ms note RedrawRequested
+55894.0 ms note RedrawRequested
+application visible: Notepad
+application visible: Notepad
+60832.9 ms note RedrawRequested
+application visible: Notepad
+61171.5 ms refresh: 370.3µs
+61172.8 ms note RedrawRequested
+61223.2 ms note RedrawRequested
+application visible: Notepad
+61717.8 ms note RedrawRequested
+62247.3 ms note RedrawRequested
+application visible: Notepad
+62529.5 ms note RedrawRequested
+62777.7 ms note RedrawRequested
+application visible: Notepad
+62871.8 ms note RedrawRequested
+62873.2 ms refresh: 183.7µs
+62874.4 ms refresh: 209.9µs
+62875.5 ms note RedrawRequested
+62886.5 ms note RedrawRequested
+application visible: Notepad
+63405.6 ms note RedrawRequested
+63936.1 ms note RedrawRequested
+application visible: Notepad
+64302.1 ms note RedrawRequested
+64303.3 ms note RedrawRequested
+64466.4 ms note RedrawRequested
+64625.4 ms refresh: 324.6µs
+application visible: Notepad
+64626.9 ms note RedrawRequested
+64628.3 ms refresh: 212.8µs
+64629.5 ms note RedrawRequested
+application visible: Notepad
+65157.1 ms note RedrawRequested
+65687.2 ms note RedrawRequested
+application visible: Notepad
+66054.5 ms note RedrawRequested
+66217.3 ms note RedrawRequested
+66437.7 ms note RedrawRequested
+66907.6 ms note RedrawRequested
+67437.6 ms note RedrawRequested
+67967.7 ms note RedrawRequested
+68498.0 ms note RedrawRequested
+69028.5 ms note RedrawRequested
+69122.8 ms note RedrawRequested
+69598.7 ms note RedrawRequested
+70128.5 ms note RedrawRequested
+70406.0 ms note RedrawRequested
+70659.0 ms note RedrawRequested
+70739.9 ms desktop shown: true
+70741.8 ms note RedrawRequested
+70743.2 ms refresh: 220.3µs
+70744.3 ms refresh: 159.8µs
+70745.4 ms note RedrawRequested
+70755.0 ms note RedrawRequested
+71275.9 ms note RedrawRequested
+71660.0 ms desktop shown: false
+71666.2 ms refresh: 924.3µs
+71668.8 ms note RedrawRequested
+71687.3 ms note RedrawRequested
+application visible: Notepad
+application visible: Notepad
+application visible: Notepad
+76508.9 ms desktop shown: true
+79191.1 ms note RedrawRequested
+79530.5 ms refresh: 403.9µs
+79531.8 ms note RedrawRequested
+79585.4 ms refresh: 15.8µs
+79627.1 ms refresh: 16.3µs
+79668.7 ms refresh: 15.1µs
+79727.9 ms refresh: 16.4µs
+79775.6 ms refresh: 18µs
+79839.0 ms refresh: 17µs
+79869.6 ms refresh: 15.6µs
+79886.2 ms refresh: 11.1µs
+79899.8 ms refresh: 8.9µs
+79929.9 ms refresh: 14.3µs
+79933.8 ms refresh: 7.1µs
+79960.3 ms refresh: 14.4µs
+79980.8 ms refresh: 11.6µs
+79990.8 ms refresh: 10.6µs
+80021.2 ms refresh: 13.5µs
+80044.6 ms refresh: 10.9µs
+80051.6 ms refresh: 9.9µs
+80062.1 ms note RedrawRequested
+80082.0 ms refresh: 14.2µs
+80092.5 ms note RedrawRequested
+80108.7 ms note RedrawRequested
+80592.4 ms note RedrawRequested
+81122.9 ms note RedrawRequested
+81234.6 ms refresh: 297.1µs
+81235.5 ms note RedrawRequested
+81237.0 ms refresh: 342.6µs
+81237.9 ms note RedrawRequested
+81294.6 ms refresh: 283.8µs
+81295.4 ms note RedrawRequested
+81356.6 ms refresh: 19.2µs
+81404.0 ms refresh: 239.2µs
+81405.1 ms note RedrawRequested
+81451.2 ms refresh: 11.7µs
+81498.8 ms refresh: 192.2µs
+81500.0 ms note RedrawRequested
+81545.9 ms refresh: 10.9µs
+81592.6 ms refresh: 191.7µs
+81593.6 ms note RedrawRequested
+81655.4 ms refresh: 14.1µs
+81685.8 ms refresh: 12.7µs
+81703.2 ms refresh: 8.2µs
+81716.2 ms refresh: 8.7µs
+81744.7 ms refresh: 10µs
+81746.6 ms refresh: 7.4µs
+81776.8 ms refresh: 11.5µs
+81797.2 ms refresh: 78.3µs
+81798.3 ms note RedrawRequested
+82615.7 ms note RedrawRequested
+82952.2 ms refresh: 342.2µs
+82953.3 ms note RedrawRequested
+83483.8 ms note RedrawRequested
+83876.9 ms desktop shown: false
+83888.4 ms refresh: 1.6663ms
+83890.2 ms note RedrawRequested
+83917.3 ms note RedrawRequested
+application visible: Notepad
+application visible: Notepad
+88719.0 ms desktop shown: true
+91406.4 ms note RedrawRequested
+91745.6 ms refresh: 531.5µs
+91747.0 ms note RedrawRequested
+91798.1 ms note RedrawRequested
+92277.4 ms note RedrawRequested
+92807.8 ms note RedrawRequested
+93125.7 ms desktop shown: false
+93134.6 ms refresh: 659.9µs
+93136.8 ms note RedrawRequested
+93149.8 ms note RedrawRequested
+application visible: Notepad
+application visible: Notepad
+97039.0 ms desktop shown: true
+98044.8 ms desktop shown: false
+application visible: Notepad
+application visible: Notepad
+application visible: Notepad
+application visible: Notepad
+100091.4 ms desktop shown: true
+103694.3 ms desktop shown: false
+application visible: Notepad
+application visible: Notepad
+application visible: Notepad
+application visible: Notepad
+107334.2 ms desktop shown: true
+110864.3 ms desktop shown: false
+application visible: Notepad
+application visible: Notepad
+application visible: Notepad
+application visible: Notepad
+114425.9 ms desktop shown: true
+114429.8 ms refresh: 714.7µs
+114431.3 ms note RedrawRequested
+114961.4 ms note RedrawRequested
+115468.2 ms desktop shown: false
+115476.0 ms refresh: 1.6732ms
+115479.3 ms note RedrawRequested
+application visible: Notepad
+application visible: Notepad
+application visible: Notepad
+application visible: CASCADIA_HOSTING_WINDOW_CLASS
+application visible: CASCADIA_HOSTING_WINDOW_CLASS
+application visible: WindowsForms10.Window.8.app.0.6868a_r10_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r10_ad1
+122490.4 ms desktop shown: true
+126010.1 ms desktop shown: false
+application visible: WindowsForms10.Window.8.app.0.6868a_r10_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r10_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r10_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r10_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r10_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r10_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r10_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r10_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r10_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r10_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r10_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r10_ad1
+128045.3 ms desktop shown: true
+129057.4 ms desktop shown: false
+application visible: Notepad
+application visible: Notepad
+application visible: Notepad
+application visible: Notepad
+application visible: CASCADIA_HOSTING_WINDOW_CLASS
+application visible: CASCADIA_HOSTING_WINDOW_CLASS
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+136050.1 ms desktop shown: true
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+139593.4 ms desktop shown: false
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+application visible: WindowsForms10.Window.8.app.0.6868a_r13_ad1
+141616.2 ms desktop shown: true
+141622.6 ms refresh: 721.4µs
+141624.0 ms note RedrawRequested
+142154.4 ms note RedrawRequested
+142684.7 ms note RedrawRequested
+142914.1 ms refresh: 297.9µs
+142915.5 ms note RedrawRequested
+143445.3 ms note RedrawRequested
+143682.8 ms refresh: 135.4µs
+143684.2 ms refresh: 159.8µs
+143686.2 ms show note
+143686.8 ms refresh: 39µs
+143687.5 ms refresh: 3.8µs
+143688.6 ms refresh: 2.9µs
+143689.5 ms note RedrawRequested
+143690.7 ms created StickIt.Popup 0x130090
+143694.4 ms cloaked 0x130090
+143698.8 ms note Resized(PhysicalSize { width: 136, height: 39 })
+143700.1 ms note Resized(PhysicalSize { width: 300, height: 320 })
+143701.2 ms note Resized(PhysicalSize { width: 300, height: 320 })
+143702.4 ms note RedrawRequested
+143703.0 ms refresh: 3.9µs
+143704.0 ms refresh: 4.2µs
+143704.9 ms refresh: 3.3µs
+143706.1 ms note RedrawRequested
+143798.6 ms uncloaked 0x130090 (painted: true)
+143975.4 ms note RedrawRequested
+144505.7 ms note RedrawRequested
+145036.1 ms note RedrawRequested
+145566.3 ms note RedrawRequested
+146096.7 ms note RedrawRequested
+146626.9 ms note RedrawRequested
+147157.2 ms note RedrawRequested
+147687.3 ms note RedrawRequested
+148217.5 ms note RedrawRequested
+148748.0 ms note RedrawRequested
+149095.7 ms cloaked 0x3020c
+149109.8 ms desktop shown: false
+149119.4 ms refresh: 484.1µs
+149120.5 ms refresh: 103.4µs
+149121.5 ms refresh: 35.1µs
+149122.6 ms refresh: 246.6µs
+149123.7 ms refresh: 196.9µs
+149124.7 ms refresh: 92.3µs
+149125.7 ms refresh: 85µs
+149126.7 ms refresh: 278.4µs
+149128.6 ms refresh: 449.5µs
+149131.1 ms refresh: 1.2096ms
+149133.0 ms refresh: 387.2µs
+149135.2 ms note RedrawRequested
+149138.7 ms note RedrawRequested
+149139.8 ms note RedrawRequested
+149140.7 ms note RedrawRequested
+149141.8 ms note RedrawRequested
+149206.5 ms uncloaked 0x3020c (painted: true)
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+152432.3 ms note RedrawRequested
+155125.8 ms show note
+155126.4 ms refresh: 62.2µs
+155127.8 ms refresh: 4.4µs
+155129.1 ms refresh: 3.2µs
+155132.7 ms created StickIt.Popup 0x140090
+155159.2 ms cloaked 0x140090
+155165.2 ms note Resized(PhysicalSize { width: 136, height: 39 })
+155166.9 ms note Resized(PhysicalSize { width: 300, height: 320 })
+155168.2 ms note Resized(PhysicalSize { width: 300, height: 320 })
+application visible: Window Class
+155170.5 ms note RedrawRequested
+155171.7 ms refresh: 6.1µs
+155172.7 ms refresh: 3µs
+155173.4 ms refresh: 3.1µs
+155174.9 ms refresh: 139.3µs
+155182.2 ms note RedrawRequested
+155267.1 ms uncloaked 0x140090 (painted: true)
+application visible: Window Class
+155706.6 ms note RedrawRequested
+156236.7 ms note RedrawRequested
+application visible: Window Class
+156767.2 ms note RedrawRequested
+157248.7 ms refresh: 91.5µs
+157250.2 ms note RedrawRequested
+157309.1 ms cloaked 0x500cc
+application visible: Window Class
+157353.2 ms uncloaked 0x500cc (painted: true)
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+161175.0 ms desktop shown: true
+161179.8 ms refresh: 494.2µs
+161180.9 ms note RedrawRequested
+161184.7 ms note RedrawRequested
+161711.2 ms note RedrawRequested
+162241.4 ms note RedrawRequested
+162515.2 ms note RedrawRequested
+162516.4 ms note RedrawRequested
+162771.7 ms note RedrawRequested
+162846.3 ms refresh: 271.3µs
+162847.4 ms note RedrawRequested
+162849.2 ms refresh: 519.1µs
+162850.5 ms note RedrawRequested
+163270.4 ms show note
+163271.2 ms refresh: 29.9µs
+163272.1 ms refresh: 3.3µs
+163273.1 ms refresh: 12.8µs
+163274.0 ms refresh: 2.6µs
+163275.0 ms created StickIt.Popup 0x12007e
+163288.8 ms cloaked 0x12007e
+163294.2 ms note Resized(PhysicalSize { width: 136, height: 39 })
+163295.9 ms note Resized(PhysicalSize { width: 300, height: 320 })
+163297.2 ms note Resized(PhysicalSize { width: 300, height: 320 })
+163299.0 ms note RedrawRequested
+163300.5 ms refresh: 4.3µs
+163301.7 ms refresh: 3.2µs
+163302.8 ms refresh: 2.9µs
+163303.9 ms refresh: 55.7µs
+163305.1 ms note RedrawRequested
+163396.5 ms uncloaked 0x12007e (painted: true)
+163804.5 ms note RedrawRequested
+164334.7 ms note RedrawRequested
+164864.9 ms note RedrawRequested
+165095.2 ms refresh: 75.2µs
+165096.7 ms note RedrawRequested

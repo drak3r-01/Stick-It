@@ -1,0 +1,40 @@
+
+    Directory: D:\a\_temp\notes
+
+Mode                 LastWriteTime         Length Name
+----                 -------------         ------ ----
+d----          12/21/2026 11:00 PM                .trash
+-a---          12/21/2026 10:58 PM            349 a.md
+-a---          12/21/2026 11:00 PM            187 b.md
+-a---          12/21/2026 11:00 PM            157 c.md
+-a---          12/21/2026 10:52 PM            286 d.md
+-a---          12/21/2026 11:00 PM             47 note-1.md
+-a---          12/21/2026 11:00 PM             46 note-1797894055703.md
+
+    Directory: D:\a\_temp\notes\.trash
+
+Mode                 LastWriteTime         Length Name
+----                 -------------         ------ ----
+-a---          12/21/2026 11:00 PM            157 c (Ann's conflicted copy 2026-12-21).md
+
+    Directory: D:\a\_temp\state
+
+Mode                 LastWriteTime         Length Name
+----                 -------------         ------ ----
+d----          12/21/2026 11:01 PM                d46d2ca77bcb401d
+
+    Directory: D:\a\_temp\state\d46d2ca77bcb401d
+
+Mode                 LastWriteTime         Length Name
+----                 -------------         ------ ----
+d----          12/21/2026 11:00 PM                shared
+-a---          12/21/2026 11:01 PM            156 layouts.txt
+
+    Directory: D:\a\_temp\state\d46d2ca77bcb401d\shared
+
+Mode                 LastWriteTime         Length Name
+----                 -------------         ------ ----
+-a---          12/21/2026 10:58 PM            394 a.md
+-a---          12/21/2026 11:00 PM            187 b.md
+-a---          12/21/2026 10:59 PM            174 c.md
+

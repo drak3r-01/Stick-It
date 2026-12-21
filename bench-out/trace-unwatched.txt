@@ -1,0 +1,112 @@
+    0.0 ms show note
+    1.5 ms refresh: 68.2µs
+    2.7 ms refresh: 4µs
+    3.8 ms refresh: 2.7µs
+    5.0 ms show note
+    5.9 ms refresh: 194.6µs
+    7.2 ms refresh: 4.6µs
+    9.3 ms refresh: 3.6µs
+   11.1 ms show note
+   14.2 ms refresh: 2.0678ms
+   15.7 ms refresh: 6.1µs
+   17.3 ms refresh: 4.7µs
+   18.9 ms show note
+   20.1 ms refresh: 227.8µs
+   21.6 ms refresh: 5.8µs
+   23.2 ms refresh: 4µs
+   24.5 ms show note
+   25.6 ms refresh: 376.9µs
+   27.2 ms refresh: 14.8µs
+   28.7 ms refresh: 5.6µs
+   29.8 ms show note
+   31.2 ms refresh: 745.6µs
+   32.9 ms refresh: 7.9µs
+   34.0 ms refresh: 6.2µs
+   36.4 ms created StickIt.Popup 0x150090
+   49.4 ms cloaked 0x150090
+   66.2 ms created StickIt.Popup 0x60132
+   69.9 ms cloaked 0x60132
+   75.5 ms created StickIt.Popup 0x4016a
+   78.8 ms cloaked 0x4016a
+   83.6 ms created StickIt.Popup 0x40190
+   90.5 ms cloaked 0x40190
+   95.8 ms created StickIt.Popup 0x30192
+   98.7 ms cloaked 0x30192
+  104.2 ms created StickIt.Popup 0x30204
+  108.7 ms cloaked 0x30204
+  115.3 ms created StickIt.Popup 0x4020c
+  119.1 ms created Window Class 0x40210
+  123.1 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  124.9 ms note Resized(PhysicalSize { width: 330, height: 400 })
+  126.0 ms note Resized(PhysicalSize { width: 330, height: 400 })
+  129.2 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  130.4 ms note Resized(PhysicalSize { width: 300, height: 300 })
+  131.5 ms note Resized(PhysicalSize { width: 300, height: 300 })
+  134.5 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  136.3 ms note Resized(PhysicalSize { width: 280, height: 240 })
+  138.1 ms note Resized(PhysicalSize { width: 280, height: 240 })
+  141.7 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  143.6 ms note Resized(PhysicalSize { width: 300, height: 280 })
+  145.7 ms note Resized(PhysicalSize { width: 300, height: 280 })
+  148.5 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  150.1 ms note Resized(PhysicalSize { width: 300, height: 320 })
+  151.8 ms note Resized(PhysicalSize { width: 300, height: 320 })
+  159.1 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  160.5 ms note Resized(PhysicalSize { width: 300, height: 320 })
+  162.0 ms note Resized(PhysicalSize { width: 300, height: 320 })
+  164.4 ms refresh: 20.6µs
+  165.6 ms refresh: 10.1µs
+  166.8 ms refresh: 8.6µs
+  168.4 ms refresh: 560.8µs
+  169.4 ms refresh: 15.5µs
+  170.4 ms refresh: 6.6µs
+  171.4 ms refresh: 6.7µs
+  172.9 ms refresh: 486.9µs
+  174.2 ms refresh: 317.2µs
+  175.2 ms refresh: 7.4µs
+  176.5 ms refresh: 6.5µs
+  177.2 ms refresh: 4.8µs
+  178.1 ms refresh: 223.3µs
+  179.3 ms refresh: 148µs
+  180.2 ms refresh: 8.7µs
+  181.2 ms refresh: 6.6µs
+  182.4 ms refresh: 6.4µs
+  183.5 ms refresh: 94.6µs
+  185.8 ms refresh: 1.1366ms
+  186.8 ms refresh: 5µs
+  187.7 ms refresh: 2.7µs
+  188.7 ms refresh: 2.6µs
+  189.9 ms refresh: 197.5µs
+  191.0 ms refresh: 83.8µs
+  192.0 ms refresh: 4.7µs
+  193.0 ms refresh: 2.7µs
+  195.3 ms refresh: 4.6µs
+  196.1 ms refresh: 26.5µs
+  196.9 ms refresh: 90.9µs
+  197.9 ms note RedrawRequested
+  203.4 ms note RedrawRequested
+  206.2 ms note RedrawRequested
+  207.5 ms note RedrawRequested
+  208.7 ms note RedrawRequested
+  210.0 ms note RedrawRequested
+  292.2 ms uncloaked 0x4016a (painted: true)
+  293.2 ms uncloaked 0x40190 (painted: true)
+  294.2 ms uncloaked 0x30192 (painted: true)
+  295.0 ms uncloaked 0x30204 (painted: true)
+  296.3 ms uncloaked 0x150090 (painted: true)
+  307.7 ms uncloaked 0x60132 (painted: true)
+  727.8 ms note RedrawRequested
+ 1258.0 ms note RedrawRequested
+ 1788.3 ms note RedrawRequested
+ 2318.8 ms note RedrawRequested
+ 2848.9 ms note RedrawRequested
+ 3379.3 ms note RedrawRequested
+ 3909.7 ms note RedrawRequested
+ 4439.9 ms note RedrawRequested
+ 4970.3 ms note RedrawRequested
+ 5020.9 ms refresh: 286.1µs
+ 5023.0 ms note RedrawRequested
+22784.2 ms refresh: 759.4µs
+22785.7 ms note RedrawRequested
+22804.6 ms note RedrawRequested
+23316.0 ms note RedrawRequested
