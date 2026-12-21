@@ -276,7 +276,7 @@ function TestOrder($tag) {
   & Clean; Click 550 500; Start-Sleep -Milliseconds 500; Shot "8b-order-emojis-$tag"
   $r["order_${tag}_after_click_emojis"] = [M]::TopAt(550, 350)
   $r["order_${tag}_emojis_in_front"] = -not ($r["order_${tag}_after_click_emojis"] -like "400,80,*")
-  & Clean; Drag 520 300 520 418; Start-Sleep -Milliseconds 500
+  & Clean; Drag 520 312 520 430; Start-Sleep -Milliseconds 500
 }
 TestOrder "desktop"
 $np = Start-Process notepad -PassThru; Start-Sleep 3
@@ -298,7 +298,7 @@ function TestSwitch($tag, $y, $ideas) {
   $r["switch_${tag}_desktop"] = [M]::TopAt(550, 350)
   $r["switch_${tag}_desktop_ok"] = (($r["switch_${tag}_desktop"] -like "400,80,*") -eq $ideas)
   Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
-  & Clean; Drag 520 300 520 418; Start-Sleep -Milliseconds 500
+  & Clean; Drag 520 312 520 430; Start-Sleep -Milliseconds 500
 }
 TestSwitch "ideas" 95 $true
 TestSwitch "emojis" 500 $false
