@@ -45,7 +45,7 @@ fn pixels_between(start: f32, end: f32, limit: usize) -> Range<usize> {
 
 impl Canvas<'_> {
     pub fn fill(&mut self, color: Rgb) {
-        self.pixels.chunks_exact_mut(3).for_each(|pixel| pixel.copy_from_slice(&color));
+        self.pixels.as_chunks_mut().0.fill(color);
     }
 
     /// Mixes a color into a pixel; `amount` goes from 0 to 256.
@@ -141,7 +141,7 @@ impl Canvas<'_> {
 
     /// Image whose top left corner is at (`left`, `top`).
     pub fn image(&mut self, image: &EmojiImage, left: i32, top: i32, opacity: f32) {
-        for (i, source) in image.rgba.chunks_exact(4).enumerate() {
+        for (i, source) in image.rgba.as_chunks::<4>().0.iter().enumerate() {
             let (x, y) = (left + (i % image.side) as i32, top + (i / image.side) as i32);
             let inside = (0..self.width as i32).contains(&x) && (0..self.height as i32).contains(&y);
             if source[3] == 0 || !inside {
