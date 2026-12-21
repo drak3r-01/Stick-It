@@ -1,5 +1,5 @@
-# Banc d'essai Windows : lance Stick-It sur des notes de démonstration, capture l'écran à chaque étape
-# (repos, survol, édition, sélection, menu natif, gestionnaire) et mesure RAM / CPU / modules chargés.
+# Windows bench: runs Stick-It on demonstration notes, takes a screenshot at each step (at rest, hover, editing,
+# selection, menus, notes list), checks the order of the windows, and measures memory, processor time and modules.
 param([string]$Out = "bench-out", [string]$Exe = "target\release\stick-it.exe")
 $ErrorActionPreference = "Continue"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -15,7 +15,7 @@ public class M { [DllImport("user32.dll")] public static extern void mouse_event
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
   [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
   [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
-  // Fenêtres visibles de haut en bas (ordre Z), avec style étendu et réponse à WM_NCHITTEST au point (x, y).
+  // Visible windows from top to bottom (Z order), with their extended style and their answer to WM_NCHITTEST at (x, y).
   public static string ZOrder(int x, int y) {
     var o = new System.Text.StringBuilder();
     EnumWindows((h, l) => {
@@ -38,14 +38,14 @@ public class M { [DllImport("user32.dll")] public static extern void mouse_event
     var c = new System.Text.StringBuilder(64); GetClassName(h, c, 64);
     return c + " pid " + pid;
   }
-  // Rectangle de la fenêtre de plus haut niveau visible au point (x, y).
+  // Rectangle of the top-level window visible at (x, y).
   public static string TopAt(int x, int y) {
     var h = GetAncestor(WindowFromPoint(new P { X = x, Y = y }), 2); R r; GetWindowRect(h, out r);
     return r.L + "," + r.T + "," + r.Rt + "," + r.B;
   }
   [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
   [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
-  // Déplace et redimensionne la première fenêtre visible d'une classe donnée (le Bloc-notes, hors des notes).
+  // Moves and resizes the first visible window of a class (Notepad, away from the notes).
   public static bool MoveByClass(string cls, int x, int y, int w, int hh) {
     bool ok = false;
     EnumWindows((h, l) => {
@@ -56,7 +56,7 @@ public class M { [DllImport("user32.dll")] public static extern void mouse_event
     return ok;
   }
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
-  // ShowWindow sur la première fenêtre visible d'une classe donnée (6 : réduire, 3 : agrandir).
+  // ShowWindow on the first visible window of a class (6: minimize, 3: maximize).
   public static bool ShowByClass(string cls, int cmd) {
     bool ok = false;
     EnumWindows((h, l) => {
@@ -68,22 +68,24 @@ public class M { [DllImport("user32.dll")] public static extern void mouse_event
   }
   [StructLayout(LayoutKind.Sequential)] struct AI { public int Size, MinAnimate; }
   [DllImport("user32.dll")] static extern bool SystemParametersInfo(int a, int b, ref AI p, int c);
-  // Animation de réduction / restauration des fenêtres (souvent coupée sur la VM du banc).
+  // Animation of minimized and restored windows (often disabled on the virtual machine of the bench).
   public static bool MinAnimate(bool on) { var a = new AI { Size = 8, MinAnimate = on ? 1 : 0 }; return SystemParametersInfo(0x49, 8, ref a, 0); }
-  // Rectangle de la fenêtre principale d'un processus (visible, pas une fenêtre d'outil) : le gestionnaire.
-  public static string MainRect(int pid) {
+  // Client area, on the screen, of the main window of a process (visible, not a tool window): the notes list.
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out R r);
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref P p);
+  public static string MainClientArea(int pid) {
     string res = "";
     EnumWindows((h, l) => {
       int wp; GetWindowThreadProcessId(h, out wp);
       if (res != "" || wp != pid || !IsWindowVisible(h) || ((long)GetWindowLongPtr(h, -20) & 0x80) != 0) return true;
-      R r; GetWindowRect(h, out r);
-      if (r.Rt - r.L > 250 && r.B - r.T > 300) res = r.L + "," + r.T + "," + r.Rt + "," + r.B;
+      R r; GetClientRect(h, out r); P o = new P(); ClientToScreen(h, ref o);
+      if (r.Rt > 250 && r.B > 300) res = o.X + "," + o.Y + "," + (o.X + r.Rt) + "," + (o.Y + r.B);
       return true;
     }, IntPtr.Zero);
     return res;
   }
   [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, int flags, int extra);
-  // Win+D : « Afficher le bureau ».
+  // Win+D: "Show desktop".
   public static void WinD() { keybd_event(0x5B, 0, 0, 0); keybd_event(0x44, 0, 0, 0); keybd_event(0x44, 0, 2, 0); keybd_event(0x5B, 0, 2, 0); }
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
@@ -91,7 +93,7 @@ public class M { [DllImport("user32.dll")] public static extern void mouse_event
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
-  // Ferme les boîtes de dialogue visibles (classe #32770) et renvoie leurs titres.
+  // Closes the visible dialog boxes (class #32770) and returns their titles.
   public static string CloseDialogs() {
     var r = new System.Text.StringBuilder();
     EnumWindows((h, l) => {
@@ -105,8 +107,8 @@ public class M { [DllImport("user32.dll")] public static extern void mouse_event
   } }
 "@
 [void][M]::SetProcessDPIAware()
-# Boutons de la barre des tâches (UI Automation) : les notes ne doivent pas y figurer, seul le gestionnaire (fenêtre
-# de configuration) en a un quand il est ouvert. Le Bloc-notes sert de témoin : le détecteur doit le voir.
+# Taskbar buttons (UI Automation): the notes must not have one, only the notes list does while it is open. Notepad is
+# the control sample: the detector must see it.
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 function TaskbarButtons {
   try {
@@ -114,18 +116,18 @@ function TaskbarButtons {
     $tray = $ae::RootElement.FindFirst("Children", (New-Object System.Windows.Automation.PropertyCondition($ae::ClassNameProperty, "Shell_TrayWnd")))
     $btn = New-Object System.Windows.Automation.PropertyCondition($ae::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
     return @($tray.FindAll("Descendants", $btn) | ForEach-Object { $_.Current.Name })
-  } catch { return @("erreur : $_") }
+  } catch { return @("error: $_") }
 }
 function Taskbar($tag) {
   $t = TaskbarButtons
-  $r["barre_${tag}"] = $t -join " | "
-  $r["barre_${tag}_stickit"] = @($t | Where-Object { $_ -match "Stick" }).Count
-  Write-Host "Barre des tâches ($tag) : $($t -join ' | ')"
+  $r["taskbar_${tag}"] = $t -join " | "
+  $r["taskbar_${tag}_stickit"] = @($t | Where-Object { $_ -match "Stick" }).Count
+  Write-Host "Taskbar ($tag): $($t -join ' | ')"
 }
 New-Item -ItemType Directory -Force $Out | Out-Null
 
-# Capture rapide d'une zone de l'écran pendant une action (clignotements, images intermédiaires) : seules les images
-# qui changent sont gardées, puis assemblées en planche avec l'instant de chacune. Capture par GDI (BitBlt).
+# Quick captures of a part of the screen during an action (flicker, intermediate images): only the images that change
+# are kept, then put together on a sheet with the time of each one. Captured with GDI (BitBlt).
 Add-Type -TypeDefinition @"
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Runtime.InteropServices; using System.Threading;
 public static class Burst {
@@ -170,8 +172,8 @@ function BurstStart($x, $y, $w, $h, $ms = 900) { [Burst]::Start($x, $y, $w, $h, 
 function BurstSave($name) {
   [Burst]::Finish()
   $n = [Burst]::Frames.Count; $w = [Burst]::W; $h = [Burst]::H
-  $r["burst_$name"] = "$n images distinctes / $([Burst]::Total) captures"
-  Write-Host "Rafale $name : $($r["burst_$name"])"
+  $r["burst_$name"] = "$n distinct images / $([Burst]::Total) captures"
+  Write-Host "Burst ${name}: $($r["burst_$name"])"
   if ($n -eq 0) { return }
   $cols = [Math]::Min($n, 6); $rows = [Math]::Ceiling($n / $cols)
   $sheet = New-Object System.Drawing.Bitmap ($cols * ($w + 6)), ($rows * ($h + 20))
@@ -200,28 +202,31 @@ function Point($x, $y) { MoveTo $x $y; Start-Sleep -Milliseconds 300 }
 function Down() { [M]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 60 }
 function Up() { [M]::mouse_event(4,0,0,0,0); Start-Sleep -Milliseconds 300 }
 function Click($x, $y) { Point $x $y; Down; Up }
+function RightClick($x, $y) { Point $x $y; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700 }
+function DoubleClick($x, $y) { Point $x $y; Down; [M]::mouse_event(4,0,0,0,0); Start-Sleep -Milliseconds 80; Down; Up }
 function Drag($x1, $y1, $x2, $y2) { Point $x1 $y1; Down; for ($k = 1; $k -le 10; $k++) { MoveTo ($x1 + ($x2 - $x1) * $k / 10) ($y1 + ($y2 - $y1) * $k / 10); Start-Sleep -Milliseconds 40 }; Up }
-# L'image du runner ouvre parfois des boîtes de dialogue système (fichier d'échange) qui volent les clics.
-function Clean() { $t = [M]::CloseDialogs(); if ($t) { Write-Host "Fermeture : $t"; Start-Sleep 1 } }
-function Fg($step) { Write-Host "$step : sous le curseur = $([M]::Probe([System.Windows.Forms.Cursor]::Position.X, [System.Windows.Forms.Cursor]::Position.Y)), stick-it pid $($p.Id)"; $id = 0; [void][M]::GetWindowThreadProcessId([M]::GetForegroundWindow(), [ref]$id); Write-Host "$step : premier plan = $((Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName) ($id)" }
-function DClick($x, $y) { Point $x $y; Down; [M]::mouse_event(4,0,0,0,0); Start-Sleep -Milliseconds 80; Down; Up }
-# La note est-elle la fenêtre visible sous le point ? (vrai si la fenêtre sous le curseur appartient à Stick-It)
-function NoteVisible($x, $y) { $o = [M]::Probe($x, $y); Write-Host "sous ($x,$y) : $o"; return ($o -like "*pid $($p.Id)") }
 function Keys($k) { [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 300 }
+# The image of the runner sometimes opens system dialog boxes (paging file) that steal the clicks.
+function Clean() { $t = [M]::CloseDialogs(); if ($t) { Write-Host "Closed: $t"; Start-Sleep 1 } }
+function Foreground($step) { Write-Host "${step}: under the pointer = $([M]::Probe([System.Windows.Forms.Cursor]::Position.X, [System.Windows.Forms.Cursor]::Position.Y)), stick-it pid $($p.Id)"; $id = 0; [void][M]::GetWindowThreadProcessId([M]::GetForegroundWindow(), [ref]$id); Write-Host "${step}: foreground = $((Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName) ($id)" }
+# Is the note the window visible at this point? (true if the window under the pointer belongs to Stick-It)
+function NoteVisible($x, $y) { $o = [M]::Probe($x, $y); Write-Host "at ($x,$y): $o"; return ($o -like "*pid $($p.Id)") }
 
 $r = [ordered]@{ screen = "$($scr.Width)x$($scr.Height)"; os = [System.Environment]::OSVersion.VersionString; cpus = [Environment]::ProcessorCount; exe_bytes = (Get-Item $Exe).Length }
 $dir = Join-Path $env:RUNNER_TEMP "notes"
-Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+$state = Join-Path $env:RUNNER_TEMP "state"
+Remove-Item -Recurse -Force $dir, $state -ErrorAction SilentlyContinue
 Copy-Item -Recurse bench\demo $dir
 $env:STICKIT_DIR = $dir
+$env:STICKIT_STATE_DIR = $state
 Clean; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
 Point 900 700
 $env:STICKIT_PROFILE = "1"
 BurstStart 380 60 340 340 3500
 $p = Start-Process $Exe -PassThru -RedirectStandardError "$Out\trace.txt"
 Start-Sleep 5
-BurstSave "demarrage"
-Shot "1-repos"
+BurstSave "start"
+Shot "1-at-rest"
 
 $p.Refresh()
 $r.working_set_mb = [math]::Round($p.WorkingSet64 / 1MB, 1)
@@ -232,147 +237,166 @@ $r.idle_cpu_ms_per_15s = [math]::Round($c1 - $c0, 1)
 $mods = $p.Modules | ForEach-Object { $_.ModuleName.ToLower() } | Sort-Object -Unique
 $mods | Out-File "$Out\modules.txt"
 $r.modules_total = $mods.Count
-Taskbar "demarrage"
+Taskbar "start"
 $r.gpu_modules = @($mods | Where-Object { $_ -match "d3d|dxgi|opengl|vulkan|dcomp|d2d|nvapi|amdxc|igd|wgl|webview" })
 
-# Survol du bandeau : boutons et infobulle.
-Clean; Point 294 57; Fg "survol"; Start-Sleep -Milliseconds 900; Shot "2-survol"
-# Édition : clic dans le texte, fin de ligne, saisie avec markdown.
-Write-Host "Ordre Z :"; Write-Host ([M]::ZOrder(200, 237))
-Clean; Click 200 237; Fg "clic"; Keys "{END} bio et **frais**"; Shot "3-edition"
-# Sélection à la souris : barre de format contextuelle.
+# ---------- One note ----------
+# Buttons in the header of "Weekend errands" (40,40, 330 wide): tasks 235, format 264, new 293, more 322, hide 351.
+Clean; Point 293 58; Foreground "hover"; Start-Sleep -Milliseconds 900; Shot "2-hover"
+# Editing: click in the text, end of the line, typing with markdown.
+Write-Host "Z order:"; Write-Host ([M]::ZOrder(200, 240))
+Clean; Click 200 240; Foreground "click"; Keys "{END} and **fresh**"; Shot "3-editing"
+# Selection with the mouse: format bar.
 Clean; Drag 60 145 300 168; Shot "4-selection"
-Keys "^b"; Shot "5-gras"
-# Menu « ... » (menu personnalisé).
-Clean; Click 323 57; Start-Sleep -Milliseconds 600; Shot "6-menu"; Keys "{ESC}"
-# Deuxième ouverture (le menu réutilise sa fenêtre), puis nouveau clic sur le bouton alors que le menu est ouvert.
-Clean; BurstStart 200 40 420 520; Click 323 57; Start-Sleep -Milliseconds 700; BurstSave "menu-2e-ouverture"
-BurstStart 200 40 420 520; Click 323 57; Start-Sleep -Milliseconds 700; BurstSave "menu-bouton-reclic"; Shot "6b-menu-reclic"; Keys "{ESC}"
-# Clic droit : menu personnalisé (fenêtre à part) ; il se ferme à un clic ailleurs, puis à Échap.
-Clean; Click 200 300; Point 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Shot "7-clic-droit"; Taskbar "menu_ouvert"
-Click 900 700; Start-Sleep -Milliseconds 700; Shot "7-clic-droit-ferme-clic"
-Clean; BurstStart 180 260 280 500; Point 200 300; [M]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 60; [M]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; BurstSave "clic-droit-2e-ouverture"; Keys "{ESC}"; Start-Sleep -Milliseconds 500; Shot "7-clic-droit-ferme-echap"
-# Alt+↑ : déplacement de ligne (comme VS Code) ; double-clic sur le bandeau : renommer la note.
-Clean; Click 200 237; Keys "%{UP}"; Shot "7a-alt-haut"
-Clean; DClick 790 137; Start-Sleep -Milliseconds 400; Keys "Mon nom{ENTER}"; Shot "7b-renommer"
+Keys "^b"; Shot "5-bold"
+# Menu of the note, then a second time (its window is reused), then a click on the button of the open menu closes it.
+Clean; Click 322 58; Start-Sleep -Milliseconds 600; Shot "6-menu"; Keys "{ESC}"
+Clean; BurstStart 200 40 420 520; Click 322 58; Start-Sleep -Milliseconds 700; BurstSave "menu-second-time"
+BurstStart 200 40 420 520; Click 322 58; Start-Sleep -Milliseconds 700; BurstSave "menu-button-again"; Shot "6b-menu-closed-by-its-button"; Keys "{ESC}"
+Clean; Click 264 58; Start-Sleep -Milliseconds 600; Shot "6c-format-menu"; Keys "{ESC}"
+# Right-click: whole menu. A click elsewhere closes it, and Escape too.
+Clean; Click 200 300; RightClick 200 300; Shot "7a-right-click"; Taskbar "menu_open"
+Click 900 700; Start-Sleep -Milliseconds 700; Shot "7b-menu-closed-by-click"
+Clean; BurstStart 180 260 280 500; RightClick 200 300; BurstSave "right-click-second-time"; Keys "{ESC}"; Start-Sleep -Milliseconds 500; Shot "7c-menu-closed-by-escape"
+# Alt+Up moves the line; a double-click on the header renames the note.
+Clean; Click 200 240; Keys "%{UP}"; Shot "7d-line-moved"
+Clean; DoubleClick 790 138; Start-Sleep -Milliseconds 400; Keys "My name{ENTER}"; Shot "7e-renamed"
 
-# Ordre des notes : la note active doit passer devant les autres notes. « Emojis » (400,400) est remontée sur « Idées »
-# (400,80) : après le déplacement elle est active, donc devant ; un clic sur « Idées » la remet devant, et ainsi de suite.
-# Deux cas : sans fenêtre d'application (bureau affiché, notes au-dessus) et avec un Bloc-notes visible (notes au fond).
-function TestOrdre($tag) {
-  & Clean; Drag 470 417 470 300; Start-Sleep -Milliseconds 500
-  $r["z_${tag}_apres_deplacement"] = [M]::TopAt(550, 350)
-  $r["z_${tag}_emojis_devant_apres_deplacement"] = -not ($r["z_${tag}_apres_deplacement"] -like "400,80,*")
-  & Clean; Click 550 95; Start-Sleep -Milliseconds 500; Shot "7c-ordre-idees-$tag"
-  $r["z_${tag}_apres_clic_idees"] = [M]::TopAt(550, 350)
-  $r["z_${tag}_idees_devant"] = ($r["z_${tag}_apres_clic_idees"] -like "400,80,*")
-  & Clean; Click 550 500; Start-Sleep -Milliseconds 500; Shot "7d-ordre-emojis-$tag"
-  $r["z_${tag}_apres_clic_emojis"] = [M]::TopAt(550, 350)
-  $r["z_${tag}_emojis_devant"] = -not ($r["z_${tag}_apres_clic_emojis"] -like "400,80,*")
-  & Clean; Drag 470 300 470 417; Start-Sleep -Milliseconds 500
+# ---------- Order of the notes ----------
+# The active note must be in front of the others. "Emojis" (400,400) is moved up over "Ideas" (400,80): it is active, so
+# in front; a click on "Ideas" brings that one to the front, and so on. Two cases: no application window (desktop shown,
+# notes on top) and with a visible Notepad (notes at the bottom).
+function TestOrder($tag) {
+  & Clean; Drag 520 418 520 300; Start-Sleep -Milliseconds 500
+  $r["order_${tag}_after_move"] = [M]::TopAt(550, 350)
+  $r["order_${tag}_emojis_in_front_after_move"] = -not ($r["order_${tag}_after_move"] -like "400,80,*")
+  & Clean; Click 550 95; Start-Sleep -Milliseconds 500; Shot "8a-order-ideas-$tag"
+  $r["order_${tag}_after_click_ideas"] = [M]::TopAt(550, 350)
+  $r["order_${tag}_ideas_in_front"] = ($r["order_${tag}_after_click_ideas"] -like "400,80,*")
+  & Clean; Click 550 500; Start-Sleep -Milliseconds 500; Shot "8b-order-emojis-$tag"
+  $r["order_${tag}_after_click_emojis"] = [M]::TopAt(550, 350)
+  $r["order_${tag}_emojis_in_front"] = -not ($r["order_${tag}_after_click_emojis"] -like "400,80,*")
+  & Clean; Drag 520 300 520 418; Start-Sleep -Milliseconds 500
 }
-TestOrdre "bureau"
+TestOrder "desktop"
 $np = Start-Process notepad -PassThru; Start-Sleep 3
-$r.z_bloc_notes_deplace = [M]::MoveByClass("Notepad", 0, 500, 390, 200); Start-Sleep 2
-TestOrdre "appli"
+$r.notepad_moved = [M]::MoveByClass("Notepad", 0, 500, 390, 200); Start-Sleep 2
+TestOrder "application"
 Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
 
-# Bureau affiché, deux notes qui se chevauchent : une application qui s'ouvre sans les couvrir (notes au fond), puis
-# se réduit (notes devant le bureau), ne doit pas inverser leur ordre. Essai avec chacune des deux notes devant.
-function TestBascule($tag, $y, $idees) {
-  & Clean; Drag 470 417 470 300; Start-Sleep -Milliseconds 500
+# Desktop shown, two notes that overlap: an application that opens without covering them (notes at the bottom), then is
+# minimized (notes in front of the desktop), must not change their order. Tried with each of the two notes in front.
+function TestSwitch($tag, $y, $ideas) {
+  & Clean; Drag 520 418 520 300; Start-Sleep -Milliseconds 500
   & Clean; Click 550 $y; Start-Sleep -Milliseconds 500
   $np = Start-Process notepad -PassThru; Start-Sleep 2
   [void][M]::MoveByClass("Notepad", 0, 500, 390, 200); Start-Sleep 2
-  $r["bascule_${tag}_appli"] = [M]::TopAt(550, 350)
-  $r["bascule_${tag}_appli_ok"] = (($r["bascule_${tag}_appli"] -like "400,80,*") -eq $idees)
-  Shot "7e-bascule-$tag"
+  $r["switch_${tag}_application"] = [M]::TopAt(550, 350)
+  $r["switch_${tag}_application_ok"] = (($r["switch_${tag}_application"] -like "400,80,*") -eq $ideas)
+  Shot "8c-switch-$tag"
   [void][M]::ShowByClass("Notepad", 6); Start-Sleep 2
-  $r["bascule_${tag}_bureau"] = [M]::TopAt(550, 350)
-  $r["bascule_${tag}_bureau_ok"] = (($r["bascule_${tag}_bureau"] -like "400,80,*") -eq $idees)
+  $r["switch_${tag}_desktop"] = [M]::TopAt(550, 350)
+  $r["switch_${tag}_desktop_ok"] = (($r["switch_${tag}_desktop"] -like "400,80,*") -eq $ideas)
   Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
-  & Clean; Drag 470 300 470 417; Start-Sleep -Milliseconds 500
+  & Clean; Drag 520 300 520 418; Start-Sleep -Milliseconds 500
 }
-TestBascule "idees" 95 $true
-TestBascule "emojis" 500 $false
+TestSwitch "ideas" 95 $true
+TestSwitch "emojis" 500 $false
 
-# Afficher le bureau (Win+D, geste à trois doigts) : les notes doivent rester visibles, devant le bureau, puis
-# redescendre derrière les fenêtres quand elles reviennent. Un Bloc-notes agrandi sert de fenêtre à réduire ;
-# la note « Idées » (non épinglée, 400,80) sert de témoin.
-function TestBureau($tag) {
+# ---------- Show the desktop ----------
+# Win+D, three-finger swipe: the notes must stay visible, in front of the desktop, then go back under the windows when
+# these come back. A maximized Notepad is the window to minimize, "Ideas" (not pinned, 400,80) is the note to look at.
+function TestDesktop($tag) {
   $np = Start-Process notepad -PassThru -WindowStyle Maximized; Start-Sleep 3; Clean
-  $r["${tag}_sous_bloc_notes"] = -not (NoteVisible 550 250)
-  Shot "9a-$tag-bloc-notes"
-  if ($tag -eq "avec") {
-    Taskbar "bloc_notes"
-    # Rafale : le Bloc-notes agrandi se réduit (animation activée) ; les notes doivent se découvrir derrière lui,
-    # sans passer devant pendant l'animation.
-    $r.animation_reduction = [M]::MinAnimate($true)
-    BurstStart 380 60 340 340 1200; [void][M]::ShowByClass("Notepad", 6); Start-Sleep -Milliseconds 1300; BurstSave "reduction"
-    $r.reduction_visible = NoteVisible 550 250
+  $r["${tag}_under_notepad"] = -not (NoteVisible 550 250)
+  Shot "9a-$tag-notepad"
+  if ($tag -eq "watched") {
+    Taskbar "notepad"
+    # The maximized Notepad is minimized (with animation): the notes must appear behind it, without passing in front.
+    $r.minimize_animation = [M]::MinAnimate($true)
+    BurstStart 380 60 340 340 1200; [void][M]::ShowByClass("Notepad", 6); Start-Sleep -Milliseconds 1300; BurstSave "minimize"
+    $r.visible_after_minimize = NoteVisible 550 250
     [void][M]::MinAnimate($false); [void][M]::ShowByClass("Notepad", 3); Start-Sleep 2; & Clean
   }
   (New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 3
-  $r["${tag}_visible_apres_toggledesktop"] = NoteVisible 550 250
-  Write-Host "Ordre Z après ToggleDesktop ($tag) :"; Write-Host ([M]::ZOrder(550, 250)); Shot "9b-$tag-bureau-com"
-  # Rafale : les notes doivent passer derrière le Bloc-notes dès sa restauration, sans délai visible.
-  if ($tag -eq "avec") { BurstStart 380 60 340 340 1500 }
+  $r["${tag}_visible_after_toggle_desktop"] = NoteVisible 550 250
+  Write-Host "Z order after ToggleDesktop ($tag):"; Write-Host ([M]::ZOrder(550, 250)); Shot "9b-$tag-desktop"
+  # The notes must go behind Notepad as soon as it is restored, without a visible delay.
+  if ($tag -eq "watched") { BurstStart 380 60 340 340 1500 }
   (New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 3
-  if ($tag -eq "avec") { BurstSave "restauration" }
-  $r["${tag}_cachee_apres_restauration"] = -not (NoteVisible 550 250)
-  Shot "9c-$tag-restaure-com"
-  if ($tag -eq "avec") { BurstStart 380 60 340 340 1200 }
+  if ($tag -eq "watched") { BurstSave "restore" }
+  $r["${tag}_hidden_after_restore"] = -not (NoteVisible 550 250)
+  Shot "9c-$tag-restored"
+  if ($tag -eq "watched") { BurstStart 380 60 340 340 1200 }
   [M]::WinD(); Start-Sleep 3
-  if ($tag -eq "avec") { BurstSave "win-d" }
-  $r["${tag}_visible_apres_win_d"] = NoteVisible 550 250
-  if ($tag -eq "avec") { Taskbar "apres_win_d" }
-  Write-Host "Ordre Z après Win+D ($tag) :"; Write-Host ([M]::ZOrder(550, 250)); Shot "9d-$tag-bureau-win-d"
+  if ($tag -eq "watched") { BurstSave "win-d" }
+  $r["${tag}_visible_after_win_d"] = NoteVisible 550 250
+  if ($tag -eq "watched") { Taskbar "after_win_d" }
+  Write-Host "Z order after Win+D ($tag):"; Write-Host ([M]::ZOrder(550, 250)); Shot "9d-$tag-desktop-win-d"
   [M]::WinD(); Start-Sleep 3
-  $r["${tag}_cachee_apres_restauration_win_d"] = -not (NoteVisible 550 250)
-  Shot "9e-$tag-restaure-win-d"
+  $r["${tag}_hidden_after_restore_win_d"] = -not (NoteVisible 550 250)
+  Shot "9e-$tag-restored-win-d"
   Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
 }
-TestBureau "avec"
+TestDesktop "watched"
 
-# Fenêtres qui restent affichées au Win+D (toujours au-dessus, ou sans bouton Réduire, comme certains outils de
-# fabricant sur les portables) : les notes doivent quand même passer devant le bureau.
-function TestFantome($tag, $opts) {
+# Windows that stay visible after Win+D (always on top, or without a Minimize button, like a video call or some laptop
+# tools): the notes must come in front of the desktop anyway.
+function TestStayingWindow($tag, $options) {
   $np = Start-Process notepad -PassThru -WindowStyle Maximized; Start-Sleep 3; & Clean
-  $ps = "Add-Type -A System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.StartPosition = 'Manual'; `$f.Location = '900,520'; `$f.Size = '300,180'; `$f.Text = 'Fantome'; $opts; [void]`$f.ShowDialog()"
-  $fp = Start-Process powershell -ArgumentList "-NoProfile", "-Command", $ps -PassThru; Start-Sleep 4
+  $script = "Add-Type -A System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.StartPosition = 'Manual'; `$f.Location = '900,520'; `$f.Size = '300,180'; `$f.Text = 'Staying'; $options; [void]`$f.ShowDialog()"
+  $other = Start-Process powershell -ArgumentList "-NoProfile", "-Command", $script -PassThru; Start-Sleep 4
   [M]::WinD(); Start-Sleep 3
-  $r["fantome_${tag}_reste_visible"] = ([M]::Probe(1050, 600) -like "*pid $($fp.Id)")
-  $r["fantome_${tag}_note_visible"] = NoteVisible 550 250
-  Shot "9f-fantome-$tag"
+  $r["staying_${tag}_stays_visible"] = ([M]::Probe(1050, 600) -like "*pid $($other.Id)")
+  $r["staying_${tag}_note_visible"] = NoteVisible 550 250
+  Write-Host "Z order with a staying window ($tag):"; Write-Host ([M]::ZOrder(550, 250)); Shot "9f-staying-$tag"
   [M]::WinD(); Start-Sleep 2
-  Stop-Process -Id $fp.Id -Force -ErrorAction SilentlyContinue; Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
+  Stop-Process -Id $other.Id -Force -ErrorAction SilentlyContinue; Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
 }
-TestFantome "devant" "`$f.TopMost = `$true"
-TestFantome "sans_reduire" "`$f.MinimizeBox = `$false"
+TestStayingWindow "topmost" "`$f.TopMost = `$true"
+TestStayingWindow "without_minimize" "`$f.MinimizeBox = `$false"
 
-# Seconde instance : réveille la première, qui affiche le gestionnaire.
-Start-Process $Exe; Start-Sleep 3; Shot "8-gestionnaire"; Taskbar "gestionnaire"
-# Gestionnaire : masquer la note « Idées » (3e ligne) avec l'œil, puis la réafficher.
-$mr = [M]::MainRect($p.Id) -split ","
-$r.gestionnaire_rect = $mr -join ","
-if ($mr.Count -eq 4) {
-  $ex = [int]$mr[2] - 70; $ey = [int]$mr[1] + 191 + 116
-  Clean; Click $ex $ey; Start-Sleep 1
-  BurstStart 380 60 340 340; Click $ex $ey; Start-Sleep -Milliseconds 900; BurstSave "gestionnaire-afficher"; Shot "8b-gestionnaire-afficher"
+# ---------- Changes made by another computer ----------
+# A sync service changes "Ideas", adds a note, and leaves a conflicting copy of "Night": the notes must follow.
+Clean; Click 200 240
+$ideas = Join-Path $dir "b.md"
+[System.IO.File]::WriteAllText($ideas, [System.IO.File]::ReadAllText($ideas).Replace("- Light", "- Light`n- From another computer"))
+[System.IO.File]::WriteAllText((Join-Path $dir "note-1.md"), "---`ncolor: #DCC8FF`n---`nBorn on another computer")
+$night = [System.IO.File]::ReadAllText((Join-Path $dir "c.md"))
+[System.IO.File]::WriteAllText((Join-Path $dir "c (Ann's conflicted copy 2026-12-21).md"), $night + "`nLine of the copy")
+Start-Sleep 5; Foreground "after sync"; Shot "10-changes-from-another-computer"
+$r.sync_copy_moved_to_trash = Test-Path (Join-Path $dir ".trash\c (Ann's conflicted copy 2026-12-21).md")
+$r.sync_new_note_shown = @(Get-ChildItem -Recurse -Filter layouts.txt $state | Get-Content | Where-Object { $_ -match "open note-1$" }).Count -eq 1
+
+# ---------- Notes list ----------
+# A second instance wakes up the first one, which shows its list.
+Start-Process $Exe; Start-Sleep 3; Shot "11a-list"; Taskbar "list"
+$area = [M]::MainClientArea($p.Id) -split ","
+$r.list_client_area = $area -join ","
+if ($area.Count -eq 4) {
+  # First card: "Hide" button, then "Show".
+  $x = [int]$area[0] + 169; $y = [int]$area[1] + 217
+  Clean; Click $x $y; Start-Sleep 1; Shot "11b-list-note-hidden"
+  BurstStart 0 0 700 500; Click $x $y; Start-Sleep -Milliseconds 900; BurstSave "list-show"; Shot "11c-list-note-shown"
+  # Menu of a card, then the trash.
+  RightClick ([int]$area[0] + 100) ([int]$area[1] + 160); Shot "11d-list-menu"; Keys "{ESC}"
+  Click ([int]$area[0] + 405) ([int]$area[1] + 86); Start-Sleep 1; Shot "11e-trash"
   Keys "%{F4}"; Start-Sleep 1
 }
-# Nouvelle note (Ctrl+N) depuis « Courses », puis fermeture (Ctrl+W).
-Clean; Click 200 237; BurstStart 40 40 420 480 1200; Keys "^n"; Start-Sleep -Milliseconds 900; BurstSave "nouvelle-note"; Keys "^w"
+# New note (Ctrl+N) from "Weekend errands", then hidden (Ctrl+W).
+Clean; Click 200 240; BurstStart 40 40 420 480 1200; Keys "^n"; Start-Sleep -Milliseconds 900; BurstSave "new-note"; Shot "12-new-note"; Keys "^w"
 $p.Refresh(); $r.working_set_after_mb = [math]::Round($p.WorkingSet64 / 1MB, 1); $r.peak_working_set_mb = [math]::Round($p.PeakWorkingSet64 / 1MB, 1)
 $r.second_instance_exited = (@(Get-Process stick-it -ErrorAction SilentlyContinue).Count -eq 1)
-# Même essai sans la surveillance du bureau (STICKIT_DESKTOP_WATCH=0) : montre ce que la correction change.
+
+# Same desktop test without watching the desktop: shows what Stick-It adds.
 Stop-Process -Id $p.Id -Force; Start-Sleep 2
 $env:STICKIT_DESKTOP_WATCH = "0"
-$p = Start-Process $Exe -PassThru -RedirectStandardError "$Out\trace-sans.txt"; Start-Sleep 5
-TestBureau "sans"
+$p = Start-Process $Exe -PassThru -RedirectStandardError "$Out\trace-unwatched.txt"; Start-Sleep 5
+TestDesktop "unwatched"
 Remove-Item Env:\STICKIT_DESKTOP_WATCH
 Stop-Process -Id $p.Id -Force
-Get-ChildItem $dir | Out-File "$Out\notes.txt"
+Get-ChildItem -Recurse -Force $dir, $state | Out-File "$Out\files.txt"
 Get-Content (Join-Path $dir "a.md") | Out-File "$Out\a.md"
+Get-Content (Join-Path $dir "b.md") | Out-File "$Out\b.md"
 $r | ConvertTo-Json -Depth 5 | Out-File "$Out\results.json" -Encoding utf8
 Get-Content "$Out\results.json"

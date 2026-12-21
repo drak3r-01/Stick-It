@@ -6,18 +6,18 @@ font: 16
 pinned: true
 open: true
 ---
-# Courses du week-end
+# Weekend errands
 
-Penser à **tout** vérifier avant de partir, *vraiment*.
+Remember to check **everything** before leaving, *really*.
 
-- [x] Pain et ==croissants==
-- [ ] Lait d'avoine
-- [ ] Appeler ++Camille++ pour le ~~resto~~ ciné
+- [x] Bread and ==croissants==
+- [ ] Oat milk
+- [ ] Call ++Camille++ about the ~~dinner~~ movie
 
-> Le meilleur moment pour planter un arbre, c'était il y a vingt ans.
+> The best time to plant a tree was twenty years ago.
 
-Une commande : `cargo build --release`
+A command: `cargo build --release`
 
 ---
-1. Premier
+1. First
 2. Second

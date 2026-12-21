@@ -4146,6 +4146,7 @@ dependencies = [
  "arboard",
  "dirs",
  "png 0.17.16",
+ "rustix 1.1.6",
  "slint",
  "slint-build",
  "ttf-parser",

@@ -9,7 +9,7 @@ open: true
 ---
 # Emojis
 
-Bonjour 👋 le monde 🌍 ❤️ 👍🏽 🇫🇷
+Hello 👋 world 🌍 ❤️ 👍🏽 🇫🇷
 
-- [x] Fait ✅
-- [ ] Une très longue ligne de smileys 😀😃😄😁😆😅🤣😂🙂🙃 pour tester le retour
+- [x] Done ✅
+- [ ] A very long line of smileys 😀😃😄😁😆😅🤣😂🙂🙃 to test line wrapping

@@ -1,26 +1,26 @@
-# Logo - Note cochée
+# Logo: checked note
 
-## Fichiers
-| Fichier | Usage |
+## Files
+| File | Use |
 |---|---|
-| svg/icon.svg, png/icon-64..1024.png | icône principale |
-| svg/icon-small.svg, png/icon-16..48.png | petites tailles (note droite, coche épaissie) |
-| app.ico | application Windows |
-| favicon.ico | site web |
+| svg/icon.svg, png/icon-64..1024.png | main icon |
+| svg/icon-small.svg, png/icon-16..48.png | small sizes (straight note, thicker check mark) |
+| app.ico | Windows application |
+| favicon.ico | website |
 | png/apple-touch-icon.png (180), icon-192.png, maskable-512.png | iOS, Android, PWA |
-| svg/symbol.svg | note seule, pour fond orange ou sombre |
-| svg/symbol-black.svg, symbol-white.svg | une seule couleur |
+| svg/symbol.svg | the note alone, on an orange or dark background |
+| svg/symbol-black.svg, symbol-white.svg | single color |
 
-## Couleurs
-| Rôle | HEX |
+## Colors
+| Role | HEX |
 |---|---|
-| Fond orange | #FFA81F |
+| Orange background | #FFA81F |
 | Note | #FFF1A8 |
-| Coin replié | #F2C94C |
-| Encre | #38260C |
+| Folded corner | #F2C94C |
+| Ink | #38260C |
 
-## Règles
-- Marge libre autour de l'icône : au moins la largeur du coin replié.
-- Sous 64 px, utiliser la petite version.
-- Ne pas étirer, pivoter ni changer les couleurs.
-- La note seule en couleur manque de contraste sur blanc : y utiliser l'icône ou la version noire.
+## Rules
+- Free margin around the icon: at least the width of the folded corner.
+- Under 64 px, use the small version.
+- Do not stretch it, rotate it or change its colors.
+- The colored note alone lacks contrast on white: use the icon or the black version there.

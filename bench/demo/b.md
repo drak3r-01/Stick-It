@@ -6,11 +6,11 @@ font: 16
 pinned: false
 open: true
 ---
-## Idées
+## Ideas
 
-- Rapide
-  - sous-point
-- Léger
+- Fast
+  - nested item
+- Light
 
 ```
 fn main() {}

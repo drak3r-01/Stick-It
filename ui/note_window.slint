@@ -1,0 +1,351 @@
+// Window of a note. It has no frame: Windows 11 rounds its corners and draws its shadow. The text is drawn by the
+// text engine, one picture per line; this file places these pictures and everything around them.
+import { ActiveFormats, Command, FormatButtons, Icon, IconButton, Tooltip, TooltipLayer } from "controls.slint";
+import { Icons, Theme } from "theme.slint";
+
+// Drawn line of text, or its visible part, placed below the header.
+export struct LinePicture { y: length, height: length, picture: image }
+
+// Checkbox or link that can be clicked. `address` is empty for a checkbox.
+export struct Hotspot { x: length, y: length, width: length, height: length, address: string }
+
+// Appears while scrolling, or when the pointer is on the edge.
+component ScrollBar inherits Rectangle {
+    // From 0 (top) to 1 (bottom).
+    in property <float> position;
+    in property <float> visible-fraction;
+    in property <bool> is-scrolling;
+    in property <color> ink;
+    callback scroll-to(float);
+    property <bool> is-wide: touch.has-hover || touch.pressed;
+
+    opacity: root.is-scrolling || root.is-wide ? 1 : 0;
+    animate opacity { duration: 220ms; easing: ease-out; }
+    Rectangle {
+        x: root.is-wide ? 2px : 4px;
+        y: root.position * (root.height - self.height);
+        width: root.is-wide ? 6px : 3px;
+        height: max(24px, root.height * root.visible-fraction);
+        border-radius: self.width / 2;
+        background: root.ink.with-alpha(touch.pressed ? 0.5 : 0.3);
+        animate width, x { duration: 120ms; }
+    }
+    touch := TouchArea {
+        moved => { if (self.pressed) { root.scroll-to(self.mouse-y / root.height); } }
+        pointer-event(event) => { if (event.kind == PointerEventKind.down) { root.scroll-to(self.mouse-y / root.height); } }
+    }
+}
+
+export component NoteWindow inherits Window {
+    // ---------- Note ----------
+    in property <color> paper: #fff1a6;
+    in property <color> ink: #1d1d1f;
+    in property <color> accent: #b38f00;
+    in property <bool> is-dark-paper;
+    in property <bool> is-pinned;
+    // Name given by the user, empty if there is none.
+    in property <string> name;
+    // The last attempt to save the note failed.
+    in property <bool> save-failed;
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+
+    // ---------- Text (positions are relative to the area below the header) ----------
+    in property <[LinePicture]> lines;
+    in property <[Hotspot]> hotspots;
+    // Plain text, for screen readers.
+    in property <string> plain-text;
+    in property <bool> is-empty;
+    in property <length> font-size: 15px;
+    in property <length> caret-x;
+    in property <length> caret-y;
+    in property <length> caret-height: 20px;
+    in property <bool> has-caret;
+    // Alternates to make the caret blink.
+    in property <bool> caret-lit: true;
+    // Text being composed by an input method, not yet part of the note.
+    in property <string> composition;
+    in property <bool> is-active;
+    in property <ActiveFormats> formats;
+    in property <bool> shows-toolbar;
+    in property <length> toolbar-x;
+    in property <length> toolbar-y;
+    in property <float> scroll-position;
+    in property <float> visible-fraction: 1;
+    in property <bool> is-scrolling;
+    in property <length> header-height: 36px;
+
+    // ---------- Window ----------
+    out property <bool> is-desktop-dark: Theme.is-dark;
+    out property <bool> is-renaming;
+    out property <float> pixels-per-point: 1px / 1phx;
+
+    // `kind`: 0 pressed, 1 moved, 2 released.
+    callback text-pointer(/* kind */ int, /* x */ length, /* y */ length, /* shift */ bool, /* right button */ bool);
+    callback key-pressed(/* text */ string, /* ctrl */ bool, /* shift */ bool, /* alt */ bool) -> bool;
+    callback scrolled(length);
+    callback scroll-to(float);
+    callback hotspot-clicked(int);
+    callback command(Command);
+    callback size-changed();
+    callback desktop-theme-changed();
+    // Empty name and `accepted` false when the user gave up.
+    callback rename-finished(/* accepted */ bool, string);
+
+    public function focus-text() { text-focus.focus(); }
+    public function start-renaming() {
+        name-input.text = root.name;
+        root.is-renaming = true;
+        name-input.focus();
+        name-input.select-all();
+    }
+    function finish-renaming(accepted: bool) {
+        if (!root.is-renaming) { return; }
+        root.is-renaming = false;
+        text-focus.focus();
+        root.rename-finished(accepted, name-input.text);
+    }
+
+    no-frame: true;
+    always-on-top: root.is-pinned;
+    title: "Stick-It";
+    icon: @image-url("../assets/logo/png/icon-64.png");
+    default-font-family: "Inter";
+    default-font-size: 13px;
+    resize-border-width: 6px;
+    min-width: 220px;
+    min-height: 140px;
+    background: root.paper;
+
+    changed width => { root.size-changed(); }
+    changed height => { root.size-changed(); }
+    // The text is drawn again at the new scale before the next frame, otherwise it would look blurry for a moment.
+    changed pixels-per-point => { root.size-changed(); }
+    changed is-desktop-dark => { root.desktop-theme-changed(); }
+
+    property <bool> is-hovered: text-touch.has-hover || header-touch.has-hover || tasks-button.has-hover
+        || format-button.has-hover || new-button.has-hover || more-button.has-hover || hide-button.has-hover;
+    property <bool> shows-buttons: root.is-hovered || root.is-active;
+    property <length> text-height: root.height - root.header-height;
+
+    text-focus := FocusScope {
+        accessible-role: text-input;
+        accessible-label: "Note";
+        accessible-value: root.plain-text;
+        key-pressed(event) => {
+            if (root.is-renaming) {
+                if (event.text == Key.Escape) { root.finish-renaming(false); return accept; }
+                return reject;
+            }
+            if (event.text == Key.F2) { root.start-renaming(); return accept; }
+            if (root.key-pressed(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt)) { return accept; }
+            reject
+        }
+
+        // ---------- Text ----------
+        Rectangle {
+            x: 0;
+            y: root.header-height;
+            width: root.width;
+            height: root.text-height;
+            clip: true;
+            for line in root.lines: Image {
+                x: 0;
+                y: line.y;
+                width: root.width;
+                height: line.height;
+                source: line.picture;
+                image-rendering: pixelated;
+            }
+            if root.is-empty: Text {
+                x: 16px;
+                y: 8px + (root.font-size * 1.5 - self.height) / 2;
+                text: "Write something…";
+                font-size: root.font-size;
+                color: root.ink.with-alpha(0.36);
+            }
+            text-touch := TouchArea {
+                mouse-cursor: text;
+                pointer-event(event) => {
+                    if (event.button == PointerEventButton.left || event.button == PointerEventButton.right) {
+                        if (event.kind == PointerEventKind.down) {
+                            text-focus.focus();
+                            root.text-pointer(0, self.mouse-x, self.mouse-y, event.modifiers.shift, event.button == PointerEventButton.right);
+                        } else if (event.kind == PointerEventKind.up) {
+                            root.text-pointer(2, self.mouse-x, self.mouse-y, event.modifiers.shift, event.button == PointerEventButton.right);
+                        }
+                    }
+                }
+                moved => { if (self.pressed) { root.text-pointer(1, self.mouse-x, self.mouse-y, false, false); } }
+                scroll-event(event) => { root.scrolled(event.delta-y); accept }
+            }
+            for hotspot[index] in root.hotspots: TouchArea {
+                x: hotspot.x;
+                y: hotspot.y;
+                width: hotspot.width;
+                height: hotspot.height;
+                mouse-cursor: pointer;
+                clicked => { text-focus.focus(); root.hotspot-clicked(index); }
+                scroll-event(event) => { root.scrolled(event.delta-y); accept }
+                // Shows where a link really leads.
+                changed has-hover => {
+                    if (self.has-hover && hotspot.address != "") {
+                        Tooltip.center-x = self.absolute-position.x + self.width / 2;
+                        Tooltip.top = self.absolute-position.y;
+                        Tooltip.bottom = self.absolute-position.y + self.height;
+                        Tooltip.text = hotspot.address;
+                    } else if (Tooltip.text == hotspot.address) {
+                        Tooltip.text = "";
+                    }
+                }
+            }
+            Rectangle {
+                x: root.caret-x - 1px;
+                y: root.caret-y;
+                width: 2px;
+                height: root.caret-height;
+                border-radius: 1px;
+                background: root.accent;
+                visible: root.has-caret && root.caret-lit && !root.is-renaming;
+            }
+            if root.composition != "": Rectangle {
+                x: root.caret-x;
+                y: root.caret-y;
+                width: composition-text.preferred-width + 4px;
+                height: root.caret-height;
+                background: root.paper;
+                composition-text := Text {
+                    x: 2px;
+                    text: root.composition;
+                    color: root.ink;
+                    font-size: root.font-size;
+                }
+                Rectangle { y: parent.height - 3px; height: 1.5px; background: root.accent; }
+            }
+        }
+        if root.visible-fraction < 0.999: ScrollBar {
+            x: root.width - 11px;
+            y: root.header-height + 4px;
+            width: 11px;
+            height: root.text-height - 12px;
+            position: root.scroll-position;
+            visible-fraction: root.visible-fraction;
+            is-scrolling: root.is-scrolling;
+            ink: root.ink;
+            scroll-to(position) => { text-focus.focus(); root.scroll-to(position); }
+        }
+
+        // ---------- Header: moves the window, buttons appear under the pointer ----------
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.header-height;
+            background: root.paper;
+            WindowMoveArea {
+                header-touch := TouchArea { double-clicked => { root.start-renaming(); } }
+            }
+            // Only when the text is scrolled below the header.
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: root.ink.with-alpha(root.is-dark-paper ? 0.14 : 0.09);
+                opacity: root.scroll-position > 0 ? 1 : 0;
+                animate opacity { duration: 150ms; }
+            }
+            HorizontalLayout {
+                x: 14px;
+                width: max(40px, root.width - self.x - (root.shows-buttons || root.is-renaming ? 160px : 14px));
+                height: parent.height;
+                spacing: 6px;
+                if root.save-failed: VerticalLayout {
+                    alignment: center;
+                    Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: #e5484d; accessible-role: text; accessible-label: "This note could not be saved"; }
+                }
+                if root.is-pinned: VerticalLayout {
+                    alignment: center;
+                    Icon { size: 13px; commands: Icons.pin; color: root.ink.with-alpha(0.55); }
+                }
+                if !root.is-renaming: Text {
+                    horizontal-stretch: 1;
+                    text: root.name != "" ? root.name : "Untitled";
+                    overflow: elide;
+                    font-size: 12.5px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    color: root.ink.with-alpha(root.name != "" ? 0.66 : root.shows-buttons ? 0.32 : 0);
+                    animate color { duration: 140ms; easing: ease-out; }
+                }
+                if root.is-renaming: Rectangle { horizontal-stretch: 1; }
+            }
+            Rectangle {
+                x: 8px;
+                y: 5px;
+                width: max(60px, root.width - 8px - 156px);
+                height: parent.height - 10px;
+                border-radius: 7px;
+                background: root.ink.with-alpha(root.is-dark-paper ? 0.14 : 0.08);
+                visible: root.is-renaming;
+                name-input := TextInput {
+                    x: 6px;
+                    width: parent.width - 12px;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    single-line: true;
+                    font-size: 12.5px;
+                    font-weight: 600;
+                    color: root.ink;
+                    selection-background-color: root.accent.with-alpha(0.4);
+                    selection-foreground-color: root.ink;
+                    accepted => { root.finish-renaming(true); }
+                    changed has-focus => { if (!self.has-focus) { root.finish-renaming(true); } }
+                    accessible-role: none;
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                padding-right: 5px;
+                padding-top: 4px;
+                padding-bottom: 4px;
+                spacing: 1px;
+                opacity: root.shows-buttons ? 1 : 0;
+                animate opacity { duration: 140ms; easing: ease-out; }
+                tasks-button := IconButton { icon: Icons.checked-circle; tooltip: "Task list (Ctrl+Shift+L)"; ink: root.ink; clicked => { root.command(Command.tasks); } }
+                format-button := IconButton { label: "Aa"; tooltip: "Format"; ink: root.ink; clicked => { root.command(Command.open-format-menu); } }
+                new-button := IconButton { icon: Icons.plus; tooltip: "New note (Ctrl+N)"; ink: root.ink; clicked => { root.command(Command.new-note); } }
+                more-button := IconButton { icon: Icons.more; stroke-width: 2.2px; tooltip: "Color, size and more"; ink: root.ink; clicked => { root.command(Command.open-note-menu); } }
+                hide-button := IconButton { icon: Icons.close; tooltip: "Hide (Ctrl+W)"; ink: root.ink; clicked => { root.command(Command.hide); } }
+            }
+        }
+
+        // ---------- Toolbar over the selected text ----------
+        Rectangle {
+            property <length> above: root.toolbar-y + root.header-height - self.height - 6px;
+            x: clamp(root.toolbar-x - self.width / 2, 6px, max(6px, root.width - self.width - 6px));
+            // Below the line when there is no room above.
+            y: self.above > root.header-height + 2px ? self.above : root.toolbar-y + root.header-height + root.caret-height + 6px;
+            width: min(212px, root.width - 12px);
+            height: 36px;
+            border-radius: 11px;
+            background: Theme.overlay;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #00000040;
+            drop-shadow-offset-y: 3px;
+            opacity: root.shows-toolbar ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity { duration: 110ms; easing: ease-out; }
+            TouchArea { }
+            HorizontalLayout {
+                padding: 4px;
+                FormatButtons {
+                    active: root.formats;
+                    ink: Theme.on-overlay;
+                    active-ink: Theme.overlay-accent;
+                    active-background: Theme.on-overlay.with-alpha(0.14);
+                    command(command) => { root.command(command); }
+                }
+            }
+        }
+        TooltipLayer { window-width: root.width; window-height: root.height; }
+    }
+}

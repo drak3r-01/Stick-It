@@ -1,3 +1,3 @@
-# Pas de dépendance au runtime Visual C++ : un seul .exe autonome.
+# No dependency on the Visual C++ runtime: a single, standalone .exe.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]

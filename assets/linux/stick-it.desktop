@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Stick-It
+Comment=Desktop sticky notes with live markdown
+Exec=stick-it
+Icon=stick-it
+Terminal=false
+Categories=Utility;TextEditor;
+Keywords=note;sticky;markdown;task;
