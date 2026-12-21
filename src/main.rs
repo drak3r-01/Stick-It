@@ -581,6 +581,7 @@ fn main() {
         #[cfg(windows)]
         _tray: {
             let t = Tray::new().expect("icône de notification");
+            t.set_autostart(win::autostart());
             t.on_command(|c| tray_command(&c));
             t
         },
@@ -663,6 +664,7 @@ fn tray_command(c: &str) {
         "new" => a.new_note(None),
         "show-all" => a.show_all(),
         "manager" => a.show_manager(),
+        "autostart" => { win::set_autostart(!win::autostart()); a._tray.set_autostart(win::autostart()); }
         "quit" => a.quit(),
         _ => {}
     }
