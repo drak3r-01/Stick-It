@@ -330,10 +330,10 @@ mod tests {
     #[test]
     fn missing_characters_are_remembered() {
         let mut fonts = Fonts::load();
-        // Private use area: in no font.
-        assert!(!fonts.has_glyph('\u{E123}'));
+        // Unicode never assigns these characters. Unlike the private use area, which Segoe UI Symbol fills with icons.
+        assert!(!fonts.has_glyph('\u{FDD0}'));
         let fonts_loaded = fonts.faces.len();
-        for c in '\u{E124}'..'\u{E200}' {
+        for c in '\u{FDD1}'..='\u{FDEF}' {
             fonts.has_glyph(c);
         }
         assert_eq!(fonts.faces.len(), fonts_loaded);
