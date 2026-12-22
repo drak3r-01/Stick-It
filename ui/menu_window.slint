@@ -1,0 +1,340 @@
+// Menu of a note. It is a window of its own, so that a small note does not cut it. The same menu serves several
+// purposes, by showing only some of its sections: format of the text, settings of the note, or both.
+import { ActiveFormats, Button, ButtonGroup, Command, FormatButtons, GroupButton, Icon, IconButton, TooltipLayer } from "controls.slint";
+import { Icons, Theme } from "theme.slint";
+
+component Separator inherits Rectangle {
+    height: 11px;
+    Rectangle { x: 6px; y: 5px; width: parent.width - 12px; height: 1px; background: Theme.outline; }
+}
+
+component MenuItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <string> shortcut;
+    in property <bool> checked;
+    in property <bool> is-dangerous;
+    callback clicked;
+    property <color> ink: root.is-dangerous ? Theme.danger : Theme.text;
+
+    height: 32px;
+    border-radius: 8px;
+    background: touch.pressed ? root.ink.with-alpha(0.16) : touch.has-hover ? root.ink.with-alpha(0.07) : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 11px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Icon { commands: root.icon; color: root.is-dangerous ? Theme.danger : Theme.secondary-text; stroke-width: 1.4px; }
+        }
+        Text { horizontal-stretch: 1; text: root.text; color: root.ink; font-weight: 500; vertical-alignment: center; overflow: elide; }
+        if root.shortcut != "": Text { text: root.shortcut; color: Theme.secondary-text; font-size: 11.5px; vertical-alignment: center; }
+        if root.checked: VerticalLayout {
+            alignment: center;
+            Icon { commands: Icons.check; color: Theme.accent; stroke-width: 1.9px; }
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Paper color; a ring surrounds the current one.
+component Swatch inherits Rectangle {
+    in property <bool> is-selected;
+    in property <string> label;
+    in property <brush> paint;
+    callback clicked;
+    width: 24px;
+    height: 24px;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    if root.is-selected: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+    Rectangle { border-radius: 12px; clip: true; background: root.paint; @children }
+    Rectangle { border-radius: 12px; border-width: 1px; border-color: Theme.is-dark ? #ffffff26 : #0000001c; }
+    if touch.has-hover && !root.is-selected: Rectangle { border-radius: 12px; border-width: 2px; border-color: Theme.text.with-alpha(0.35); }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+component ColorPicker inherits Rectangle {
+    in-out property <float> hue;
+    in-out property <float> saturation;
+    in-out property <float> brightness;
+    in-out property <string> hex-code;
+    callback picked(color);
+    callback hex-code-entered(string);
+    callback back();
+    callback done();
+    function pick() { root.picked(Colors.hsv(root.hue, root.saturation, root.brightness, 1)); }
+
+    Text { x: 6px; y: 4px; height: 24px; text: "Custom color"; color: Theme.text; font-weight: 600; vertical-alignment: center; }
+    // Saturation from left to right, brightness from bottom to top.
+    Rectangle {
+        y: 34px;
+        height: 160px;
+        border-radius: 9px;
+        clip: true;
+        background: Colors.hsv(root.hue, 1, 1, 1);
+        Rectangle { background: @linear-gradient(90deg, #ffffff 0%, #ffffff00 100%); }
+        Rectangle { background: @linear-gradient(180deg, #00000000 0%, #000000 100%); }
+        Rectangle {
+            x: root.saturation * parent.width - 8px;
+            y: (1 - root.brightness) * parent.height - 8px;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            border-width: 2.5px;
+            border-color: #ffffff;
+        }
+        TouchArea {
+            function pick-at-pointer() {
+                root.saturation = clamp(self.mouse-x / self.width, 0, 1);
+                root.brightness = 1 - clamp(self.mouse-y / self.height, 0, 1);
+                root.pick();
+            }
+            pointer-event(event) => { if (event.kind == PointerEventKind.down) { self.pick-at-pointer(); } }
+            moved => { if (self.pressed) { self.pick-at-pointer(); } }
+        }
+    }
+    Rectangle {
+        y: 204px;
+        height: 18px;
+        border-radius: 9px;
+        clip: true;
+        background: @linear-gradient(90deg, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%);
+        Rectangle {
+            x: root.hue / 360 * (parent.width - 18px);
+            width: 18px;
+            border-radius: 9px;
+            border-width: 2.5px;
+            border-color: #ffffff;
+            background: Colors.hsv(root.hue, 1, 1, 1);
+        }
+        TouchArea {
+            function pick-at-pointer() {
+                root.hue = clamp(self.mouse-x / self.width, 0, 1) * 360;
+                root.pick();
+            }
+            pointer-event(event) => { if (event.kind == PointerEventKind.down) { self.pick-at-pointer(); } }
+            moved => { if (self.pressed) { self.pick-at-pointer(); } }
+        }
+    }
+    Rectangle {
+        x: 0;
+        y: 234px;
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        background: Colors.hsv(root.hue, root.saturation, root.brightness, 1);
+        border-width: 1px;
+        border-color: Theme.is-dark ? #ffffff30 : #00000020;
+    }
+    Rectangle {
+        x: 42px;
+        y: 234px;
+        width: parent.width - self.x;
+        height: 34px;
+        border-radius: 10px;
+        background: Theme.field;
+        border-width: hex-input.has-focus ? 1.5px : 0px;
+        border-color: Theme.accent;
+        hex-input := TextInput {
+            x: 12px;
+            width: parent.width - 24px;
+            height: parent.height;
+            vertical-alignment: center;
+            single-line: true;
+            color: Theme.text;
+            selection-background-color: Theme.accent.with-alpha(0.35);
+            text <=> root.hex-code;
+            accessible-label: "Hexadecimal code";
+            accepted => { root.hex-code-entered(self.text); }
+            key-pressed(event) => { if (event.text == Key.Escape) { root.back(); return accept; } reject }
+        }
+    }
+    Button { y: 278px; text: "Done"; primary: true; clicked => { root.done(); } }
+}
+
+export component MenuWindow inherits Window {
+    // Sections to show.
+    in property <bool> has-text-section;
+    in property <bool> has-note-section;
+    // Opened from the notes list, where the note itself may be hidden.
+    in property <bool> is-from-list;
+
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    in property <ActiveFormats> formats;
+    in property <[color]> palette;
+    // Index in the palette, or -1.
+    in property <int> palette-index;
+    in property <bool> follows-system;
+    in property <int> text-size: 16;
+    in property <bool> is-pinned;
+    in property <bool> is-shown;
+
+    in-out property <bool> is-picking-color;
+    in-out property <float> hue;
+    in-out property <float> saturation;
+    in-out property <float> brightness: 1;
+    in-out property <string> hex-code;
+
+    out property <length> menu-width: 264px;
+    out property <length> menu-height: root.is-picking-color ? 328px : sections.preferred-height;
+
+    callback command(Command);
+    callback palette-color-picked(int);
+    callback system-color-picked();
+    callback custom-color-picked(color);
+    callback hex-code-entered(string);
+    callback dismissed();
+    callback menu-height-changed();
+    changed menu-height => { root.menu-height-changed(); }
+
+    min-height: root.menu-height;
+    max-height: root.menu-height;
+
+    public function focus-menu() { menu-focus.focus(); }
+
+    no-frame: true;
+    always-on-top: true;
+    title: "Stick-It";
+    icon: @image-url("../assets/logo/png/icon-64.png");
+    default-font-family: "Inter";
+    default-font-size: 13px;
+    background: Theme.surface;
+
+    menu-focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.dismissed(); return accept; }
+            reject
+        }
+        sections := VerticalLayout {
+            visible: !root.is-picking-color;
+            padding: 8px;
+
+            if root.has-text-section: VerticalLayout {
+                spacing: 6px;
+                ButtonGroup {
+                    GroupButton { icon: Icons.undo; tooltip: "Undo (Ctrl+Z)"; enabled: root.can-undo; clicked => { root.command(Command.undo); } }
+                    GroupButton { icon: Icons.redo; tooltip: "Redo (Ctrl+Y)"; enabled: root.can-redo; clicked => { root.command(Command.redo); } }
+                    GroupButton { icon: Icons.cut; tooltip: "Cut (Ctrl+X)"; clicked => { root.command(Command.cut); } }
+                    GroupButton { icon: Icons.copy; tooltip: "Copy (Ctrl+C)"; clicked => { root.command(Command.copy); } }
+                    GroupButton { icon: Icons.paste; tooltip: "Paste (Ctrl+V)"; clicked => { root.command(Command.paste); } }
+                    GroupButton { icon: Icons.select-all; tooltip: "Select all (Ctrl+A)"; clicked => { root.command(Command.select-all); } }
+                }
+                ButtonGroup {
+                    FormatButtons { active: root.formats; command(command) => { root.command(command); } }
+                }
+                ButtonGroup {
+                    GroupButton { label: "Title"; font-size: 14px; font-weight: 700; tooltip: "Title (Ctrl+1)"; active: root.formats.paragraph == Command.heading1; clicked => { root.command(Command.heading1); } }
+                    GroupButton { label: "Heading"; font-weight: 600; tooltip: "Heading (Ctrl+2)"; active: root.formats.paragraph == Command.heading2; clicked => { root.command(Command.heading2); } }
+                    GroupButton { label: "Small"; font-size: 12px; font-weight: 600; tooltip: "Small heading (Ctrl+3)"; active: root.formats.paragraph == Command.heading3; clicked => { root.command(Command.heading3); } }
+                    GroupButton { label: "Text"; font-size: 12.5px; font-weight: 400; tooltip: "Normal text (Ctrl+0)"; active: root.formats.paragraph == Command.body; clicked => { root.command(Command.body); } }
+                }
+                ButtonGroup {
+                    GroupButton { icon: Icons.tasks; tooltip: "Tasks (Ctrl+Shift+L)"; active: root.formats.paragraph == Command.tasks; clicked => { root.command(Command.tasks); } }
+                    GroupButton { icon: Icons.bullets; tooltip: "Bullets (Ctrl+Shift+8)"; active: root.formats.paragraph == Command.bullets; clicked => { root.command(Command.bullets); } }
+                    GroupButton { icon: Icons.numbers; tooltip: "Numbers (Ctrl+Shift+7)"; active: root.formats.paragraph == Command.numbers; clicked => { root.command(Command.numbers); } }
+                    GroupButton { icon: Icons.quote; tooltip: "Quote (Ctrl+Shift+.)"; active: root.formats.paragraph == Command.quote; clicked => { root.command(Command.quote); } }
+                    GroupButton { label: "{ }"; tooltip: "Code block"; clicked => { root.command(Command.code-block); } }
+                }
+            }
+            if root.has-text-section && root.has-note-section: Separator { }
+
+            if root.has-note-section: VerticalLayout {
+                HorizontalLayout {
+                    height: 36px;
+                    padding: 6px;
+                    alignment: space-between;
+                    for color[index] in root.palette: Swatch {
+                        paint: color;
+                        label: "Paper color " + (index + 1);
+                        is-selected: root.palette-index == index;
+                        clicked => { root.palette-color-picked(index); }
+                    }
+                    Swatch {
+                        label: "Light or dark, like the system";
+                        is-selected: root.follows-system;
+                        clicked => { root.system-color-picked(); }
+                        Rectangle { x: 0px; width: 12px; background: #f8f8f6; }
+                        Rectangle { x: 12px; width: 12px; background: #1e1f24; }
+                    }
+                    Swatch {
+                        label: "Custom color";
+                        is-selected: root.palette-index < 0 && !root.follows-system;
+                        paint: @conic-gradient(#ff3b30 0deg, #ffcc00 60deg, #34c759 120deg, #32ade6 200deg, #af52de 280deg, #ff3b30 360deg);
+                        clicked => { root.is-picking-color = true; }
+                    }
+                }
+                if !root.is-from-list: HorizontalLayout {
+                    height: 36px;
+                    padding-left: 9px;
+                    padding-right: 2px;
+                    spacing: 10px;
+                    Text { width: 16px; text: "Aa"; color: Theme.secondary-text; font-size: 11.5px; font-weight: 600; vertical-alignment: center; }
+                    Text { horizontal-stretch: 1; text: "Text size"; color: Theme.text; font-weight: 500; vertical-alignment: center; }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 92px;
+                            height: 28px;
+                            border-radius: 8px;
+                            background: Theme.field;
+                            HorizontalLayout {
+                                IconButton { width: 30px; icon: Icons.minus; tooltip: "Smaller (Ctrl+-)"; clicked => { root.command(Command.smaller-text); } }
+                                Rectangle {
+                                    // Back to the default size.
+                                    size-touch := TouchArea { clicked => { root.command(Command.default-text-size); } }
+                                    Text { text: root.text-size; color: size-touch.has-hover ? Theme.accent : Theme.text; font-size: 12.5px; font-weight: 600; }
+                                }
+                                IconButton { width: 30px; icon: Icons.plus; tooltip: "Bigger (Ctrl++)"; clicked => { root.command(Command.bigger-text); } }
+                            }
+                        }
+                    }
+                }
+                Separator { }
+                MenuItem { icon: Icons.pencil; text: "Rename…"; shortcut: root.is-from-list ? "" : "F2"; clicked => { root.command(Command.rename); } }
+                MenuItem { icon: Icons.pin; text: "Keep on top"; checked: root.is-pinned; clicked => { root.command(Command.toggle-pinned); } }
+                if root.is-from-list: MenuItem { icon: root.is-shown ? Icons.eye-off : Icons.eye; text: root.is-shown ? "Hide" : "Show"; clicked => { root.command(Command.toggle-shown); } }
+                Separator { }
+                if !root.is-from-list: VerticalLayout {
+                    MenuItem { icon: Icons.plus; text: "New note"; shortcut: "Ctrl+N"; clicked => { root.command(Command.new-note); } }
+                    MenuItem { icon: Icons.grid; text: "Notes list…"; clicked => { root.command(Command.show-list); } }
+                    MenuItem { icon: Icons.eye-off; text: "Hide this note"; shortcut: "Ctrl+W"; clicked => { root.command(Command.hide); } }
+                    Separator { }
+                }
+                MenuItem { icon: Icons.trash; text: "Move to trash"; is-dangerous: true; clicked => { root.command(Command.trash); } }
+            }
+        }
+        if root.is-picking-color: ColorPicker {
+            x: 8px;
+            y: 8px;
+            width: root.width - 16px;
+            height: root.height - 16px;
+            hue <=> root.hue;
+            saturation <=> root.saturation;
+            brightness <=> root.brightness;
+            hex-code <=> root.hex-code;
+            picked(color) => { root.custom-color-picked(color); }
+            hex-code-entered(code) => { root.hex-code-entered(code); }
+            back => { root.is-picking-color = false; menu-focus.focus(); }
+            done => { root.dismissed(); }
+        }
+        // Thin border: the shadow and the round corners come from the system.
+        Rectangle { border-width: 1px; border-color: Theme.outline; }
+        TooltipLayer { window-width: root.width; window-height: root.height; }
+    }
+}

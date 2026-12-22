@@ -6,6 +6,6 @@ font: 16
 pinned: false
 open: true
 ---
-# Nuit
+# Night
 
-Un post-it **sombre** avec du ==surlignage== et un [lien](https://exemple.fr).
+A **dark** note with a ==highlight== and a [link](https://example.com).

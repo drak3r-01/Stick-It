@@ -1,0 +1,60 @@
+// Colors of the interface and icons.
+import { Palette } from "std-widgets.slint";
+
+// Warm neutrals (paper, ink) and the amber of the logo. Follows the light or dark theme of the desktop.
+export global Theme {
+    out property <bool> is-dark: Palette.color-scheme == ColorScheme.dark;
+    out property <color> background: is-dark ? #191816 : #f5f3ef;
+    // Menus and popups.
+    out property <color> surface: is-dark ? #262522 : #ffffff;
+    // Text fields and groups of buttons, and the active button of a group.
+    out property <color> field: is-dark ? #33312d : #f0ede7;
+    out property <color> raised: is-dark ? #4a4741 : #ffffff;
+    out property <color> outline: is-dark ? #ffffff14 : #1f1a1414;
+    out property <color> text: is-dark ? #f4f1ec : #1f1a14;
+    out property <color> secondary-text: is-dark ? #a8a196 : #746b5f;
+    out property <color> hover: is-dark ? #ffffff12 : #1f1a140c;
+    out property <color> pressed: is-dark ? #ffffff20 : #1f1a1418;
+    // Amber readable on the background (text, focus), and amber of the logo (main buttons).
+    out property <color> accent: is-dark ? #ffb547 : #a86200;
+    out property <color> brand: #ffa81f;
+    out property <color> on-brand: #38260c;
+    out property <color> danger: is-dark ? #ff7a75 : #cc2f36;
+    // Tooltips, messages and the toolbar over the text are always dark.
+    out property <color> overlay: is-dark ? #3d3a35 : #2a2622;
+    out property <color> on-overlay: #f7f4ef;
+    out property <color> overlay-accent: #ffb547;
+    out property <color> shadow: is-dark ? #00000066 : #1f1a1426;
+}
+
+// Drawn as strokes in a square of 16 by 16.
+export global Icons {
+    out property <string> plus: "M 8 3.2 L 8 12.8 M 3.2 8 L 12.8 8";
+    out property <string> minus: "M 3.5 8 L 12.5 8";
+    out property <string> more: "M 3.4 8 L 3.5 8 M 7.95 8 L 8.05 8 M 12.5 8 L 12.6 8";
+    out property <string> close: "M 4.4 4.4 L 11.6 11.6 M 11.6 4.4 L 4.4 11.6";
+    out property <string> check: "M 3.4 8.4 L 6.5 11.4 L 12.6 4.6";
+    out property <string> checked-circle: "M 8 2 A 6 6 0 1 1 7.99 2 Z M 5.4 8.2 L 7.2 10 L 10.7 6.3";
+    out property <string> search: "M 7 2.6 A 4.4 4.4 0 1 1 6.99 2.6 Z M 10.2 10.2 L 13.4 13.4";
+    out property <string> eye: "M 1.8 8 Q 8 1.2 14.2 8 Q 8 14.8 1.8 8 Z M 8 6 A 2 2 0 1 1 7.99 6 Z";
+    out property <string> eye-off: "M 1.8 8 Q 8 1.2 14.2 8 Q 8 14.8 1.8 8 Z M 2.5 2.5 L 13.5 13.5";
+    out property <string> trash: "M 2.8 4.3 L 13.2 4.3 M 6.3 4.3 L 6.3 2.6 L 9.7 2.6 L 9.7 4.3 M 4.2 4.3 L 4.9 13.4 L 11.1 13.4 L 11.8 4.3 M 6.8 6.8 L 6.8 11 M 9.2 6.8 L 9.2 11";
+    out property <string> folder: "M 1.8 4.2 Q 1.8 3 3 3 L 6.2 3 L 7.6 4.6 L 13 4.6 Q 14.2 4.6 14.2 5.8 L 14.2 12 Q 14.2 13.2 13 13.2 L 3 13.2 Q 1.8 13.2 1.8 12 Z";
+    out property <string> link: "M 6.6 9.4 L 9.4 6.6 M 7.2 4.9 L 8.4 3.7 A 2.6 2.6 0 0 1 12.3 7.6 L 11.1 8.8 M 8.8 11.1 L 7.6 12.3 A 2.6 2.6 0 0 1 3.7 8.4 L 4.9 7.2";
+    out property <string> note: "M 3 2.5 L 13 2.5 L 13 10 L 9.5 13.5 L 3 13.5 Z M 9.5 13.5 L 9.5 10 L 13 10";
+    out property <string> undo: "M 5.5 3.8 L 2.6 6.7 L 5.5 9.6 M 2.9 6.7 L 9.8 6.7 A 3.4 3.4 0 0 1 9.8 13.5 L 7 13.5";
+    out property <string> redo: "M 10.5 3.8 L 13.4 6.7 L 10.5 9.6 M 13.1 6.7 L 6.2 6.7 A 3.4 3.4 0 0 0 6.2 13.5 L 9 13.5";
+    out property <string> cut: "M 4.6 9.8 A 2 2 0 1 1 4.59 9.8 Z M 11.4 9.8 A 2 2 0 1 1 11.39 9.8 Z M 5.8 10.3 L 11.2 2.4 M 10.2 10.3 L 4.8 2.4";
+    out property <string> copy: "M 6 5.5 L 12.8 5.5 L 12.8 13.6 L 6 13.6 Z M 3.6 10.6 L 3.6 2.6 L 9.8 2.6";
+    out property <string> paste: "M 5.6 3.2 L 3.4 3.2 L 3.4 14 L 12.6 14 L 12.6 3.2 L 10.4 3.2 M 6.2 2 L 9.8 2 L 9.8 4.4 L 6.2 4.4 Z";
+    out property <string> select-all: "M 2.6 5 L 2.6 2.6 L 5 2.6 M 11 2.6 L 13.4 2.6 L 13.4 5 M 13.4 11 L 13.4 13.4 L 11 13.4 M 5 13.4 L 2.6 13.4 L 2.6 11 M 5.6 6 L 10.4 6 M 5.6 8 L 10.4 8 M 5.6 10 L 8.6 10";
+    out property <string> pencil: "M 10.6 2.8 L 13.2 5.4 L 5.6 13 L 2.6 13.4 L 3 10.4 Z M 9.1 4.3 L 11.7 6.9";
+    out property <string> pin: "M 5.8 2.4 L 10.2 2.4 M 7 2.4 L 6.6 6.6 L 4.4 9 L 11.6 9 L 9.4 6.6 L 9 2.4 M 8 9 L 8 13.8";
+    out property <string> grid: "M 2.6 2.6 L 7 2.6 L 7 7 L 2.6 7 Z M 9 2.6 L 13.4 2.6 L 13.4 7 L 9 7 Z M 2.6 9 L 7 9 L 7 13.4 L 2.6 13.4 Z M 9 9 L 13.4 9 L 13.4 13.4 L 9 13.4 Z";
+    out property <string> tasks: "M 2.4 4.2 L 3.7 5.5 L 5.9 3 M 2.4 10.4 L 3.7 11.7 L 5.9 9.2 M 8.2 4.4 L 13.6 4.4 M 8.2 10.6 L 13.6 10.6";
+    out property <string> bullets: "M 3 4.2 L 3.2 4.2 M 3 8 L 3.2 8 M 3 11.8 L 3.2 11.8 M 6.2 4.2 L 13.6 4.2 M 6.2 8 L 13.6 8 M 6.2 11.8 L 13.6 11.8";
+    out property <string> numbers: "M 2.6 3.2 L 3.7 2.5 L 3.7 6.4 M 2.6 9.5 Q 3.5 8.5 4.3 9.1 Q 4.9 9.8 4 10.6 L 2.6 12.2 L 4.9 12.2 M 6.8 4.4 L 13.6 4.4 M 6.8 10.6 L 13.6 10.6";
+    out property <string> quote: "M 3 2.8 L 3 13.2 M 6.2 5 L 13.4 5 M 6.2 8 L 13.4 8 M 6.2 11 L 11 11";
+    out property <string> code-block: "M 5 5 L 2.2 8 L 5 11 M 11 5 L 13.8 8 L 11 11 M 9.2 3.4 L 6.8 12.6";
+    out property <string> restore: "M 3 3 L 3 6.4 L 6.4 6.4 M 3.2 6.2 A 5.4 5.4 0 1 1 2.8 9.4";
+}

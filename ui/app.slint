@@ -1,23 +1,29 @@
-// Point d'entrée de l'interface : fenêtres des notes, gestionnaire et icône de notification.
-import { NoteWindow, Hot } from "note.slint";
-import { Manager, NoteItem } from "manager.slint";
-import { MenuWindow } from "menu.slint";
+// Entry point of the interface: the windows used by the application, and the notification area icon.
+import { ActiveFormats, Command } from "controls.slint";
+import { Hotspot, LinePicture, NoteWindow } from "note_window.slint";
+import { MenuWindow } from "menu_window.slint";
+import { ListWindow, NoteCard } from "list_window.slint";
 
-export { NoteWindow, Hot, Manager, NoteItem, MenuWindow }
+export { ActiveFormats, Command, Hotspot, LinePicture, ListWindow, MenuWindow, NoteCard, NoteWindow }
 
-export component Tray inherits SystemTrayIcon {
+export component TrayIcon inherits SystemTrayIcon {
+    in property <bool> starts-with-session;
+    callback new-note();
+    callback show-all-notes();
+    callback show-list();
+    callback toggle-starts-with-session();
+    callback quit();
+
     icon: @image-url("../assets/logo/png/icon-32.png");
     tooltip: "Stick-It";
     title: "Stick-It";
-    callback command(string);
-    in property <bool> autostart;
-    clicked => { root.command("manager"); }
+    clicked => { root.show-list(); }
     Menu {
-        MenuItem { title: "Nouvelle note"; activated => { root.command("new"); } }
-        MenuItem { title: "Afficher toutes les notes"; activated => { root.command("show-all"); } }
-        MenuItem { title: "Gérer les notes…"; activated => { root.command("manager"); } }
+        MenuItem { title: "New note"; activated => { root.new-note(); } }
+        MenuItem { title: "Show all notes"; activated => { root.show-all-notes(); } }
+        MenuItem { title: "Notes list…"; activated => { root.show-list(); } }
         MenuSeparator { }
-        MenuItem { title: root.autostart ? "✓ Démarrer avec Windows" : "Démarrer avec Windows"; activated => { root.command("autostart"); } }
-        MenuItem { title: "Quitter Stick-It"; activated => { root.command("quit"); } }
+        MenuItem { title: root.starts-with-session ? "✓ Start with Windows" : "Start with Windows"; activated => { root.toggle-starts-with-session(); } }
+        MenuItem { title: "Quit Stick-It"; activated => { root.quit(); } }
     }
 }

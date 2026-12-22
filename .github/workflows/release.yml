@@ -1,20 +1,59 @@
-name: Release Windows
-
+name: release
 on:
   push:
     tags: ["v*"]
-
 permissions:
-  contents: write
-
+  contents: read
 jobs:
-  windows:
-    runs-on: windows-latest
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            archive: windows-x64.zip
+          # An older Ubuntu on purpose: the program runs on systems at least as recent as the one that builds it.
+          - os: ubuntu-24.04
+            archive: linux-x64.tar.gz
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      ARCHIVE: stick-it-${{ github.ref_name }}-${{ matrix.archive }}
     steps:
-      - uses: actions/checkout@v4
-      - run: cargo test --release
-      - run: cargo build --release
-      - run: Compress-Archive -Path target/release/stick-it.exe, README.md -DestinationPath stick-it-${{ github.ref_name }}-windows-x64.zip
-      - uses: softprops/action-gh-release@v2
+      - uses: actions/checkout@v7
+      - name: Install the Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
+      - name: Update Rust
+        run: rustup update stable --no-self-update
+      - name: Tests
+        run: cargo test --locked --release
+      - name: Build
+        run: cargo build --locked --release
+      - name: Pack for Windows
+        if: runner.os == 'Windows'
+        run: Compress-Archive -Path target/release/stick-it.exe, README.md -DestinationPath $env:ARCHIVE
+      - name: Pack for Linux
+        if: runner.os == 'Linux'
+        run: |
+          mkdir stick-it
+          cp target/release/stick-it README.md assets/linux/stick-it.desktop stick-it/
+          cp assets/logo/png/icon-256.png stick-it/stick-it.png
+          tar -czf "$ARCHIVE" stick-it
+      - uses: actions/upload-artifact@v7
         with:
-          files: stick-it-${{ github.ref_name }}-windows-x64.zip
+          name: ${{ matrix.archive }}
+          path: ${{ env.ARCHIVE }}
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { path: archives, merge-multiple: true }
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" archives/* --repo "$GITHUB_REPOSITORY" --title "Stick-It $TAG" --generate-notes

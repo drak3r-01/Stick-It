@@ -1,0 +1,333 @@
+//! Windows of the notes: creation, native events, notes that appear and disappear.
+use super::{App, app, create_window, defer, handle_request, run_on_note};
+use crate::colors;
+use crate::diagnostics::trace;
+use crate::note::{NoteView, Request, SharedNote, with_note};
+use crate::platform::{self, WindowKind};
+use crate::storage::{NoteContent, WindowLayout};
+use crate::{Command, NoteWindow};
+use slint::winit_030::winit::dpi::PhysicalPosition;
+use slint::winit_030::winit::event::{Ime, WindowEvent};
+use slint::winit_030::winit::window::Window;
+use slint::winit_030::{EventResult, WinitWindowAccessor};
+use slint::{ComponentHandle, LogicalPosition, LogicalSize};
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
+use std::time::{Duration, Instant};
+
+/// Offset between a note and the one created from it.
+const CASCADE_STEP: f32 = 28.0;
+/// A window that takes the focus so soon after a note appeared by itself was not chosen by the user.
+const FOCUS_PROTECTION: Duration = Duration::from_millis(500);
+
+/// Where the keyboard goes when a note is shown.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Focus {
+    /// To its text: the user is about to write in it.
+    Text,
+    /// To its window.
+    Window,
+    /// It stays where it is: the note appears by itself.
+    Unchanged,
+}
+
+impl App {
+    /// Shows a note, or brings it to the front if it is shown already.
+    pub(super) fn show_note(&self, note: &SharedNote, focus: Focus) {
+        if let Some(window) = note.borrow().window() {
+            window.window().with_winit_window(|window| {
+                window.set_minimized(false);
+                window.focus_window();
+            });
+            window.invoke_focus_text();
+            return;
+        }
+        let kind = if focus == Focus::Unchanged { WindowKind::QuietNote } else { WindowKind::Note };
+        let Ok(window) = create_window(kind, NoteWindow::new) else { return };
+        {
+            let mut note = note.borrow_mut();
+            note.layout.open = true;
+            let [x, y] = *note.layout.position.get_or_insert_with(|| self.next_position());
+            let [width, height] = note.layout.size;
+            window.window().set_size(LogicalSize::new(width, height));
+            window.window().set_position(LogicalPosition::new(x, y));
+            note.attach_window(&window);
+        }
+        connect_window(&window, &Rc::downgrade(note));
+        if focus == Focus::Unchanged {
+            self.protect_focus();
+        }
+        trace(format_args!("show note"));
+        let _ = window.show();
+        if let Ok(mut note) = note.try_borrow_mut() {
+            note.set_active(focus == Focus::Text);
+            note.refresh(focus == Focus::Text);
+        }
+        window.invoke_focus_text();
+        self.schedule_layout_save();
+    }
+
+    /// Remembers the note where the user is typing, before another one appears by itself.
+    fn protect_focus(&self) {
+        let windows: Vec<NoteWindow> =
+            self.notes.borrow().iter().filter_map(|note| note.try_borrow().ok()?.window()).collect();
+        let has_focus = |window: &&NoteWindow| window.window().with_winit_window(|window| window.has_focus());
+        if let Some(focused) = windows.iter().find(|window| has_focus(window) == Some(true)) {
+            self.protected_focus.set(Some((focused.as_weak(), Instant::now())));
+        }
+    }
+
+    /// Linux window managers give the focus to every new window: gives it back to the note that had it.
+    fn restore_focus(&self, window: &slint::Window) {
+        let Some((focused, since)) = self.protected_focus.take() else { return };
+        if since.elapsed() > FOCUS_PROTECTION {
+            return;
+        }
+        if let Some(focused) = focused.upgrade() {
+            focused.window().with_winit_window(|focused| {
+                if window.with_winit_window(|window| window.id()) != Some(focused.id()) {
+                    focused.focus_window();
+                }
+            });
+        }
+        self.protected_focus.set(Some((focused, since)));
+    }
+
+    /// Place of a note that was never shown on this computer.
+    fn next_position(&self) -> [f32; 2] {
+        let index = self.cascade.get();
+        self.cascade.set((index + 1) % 8);
+        [140.0 + CASCADE_STEP * index as f32, 120.0 + CASCADE_STEP * index as f32]
+    }
+
+    pub(super) fn show_all_notes(&self) {
+        let notes = self.notes.borrow().clone();
+        for note in &notes {
+            self.show_note(note, Focus::Window);
+        }
+        self.update_list();
+    }
+
+    pub(super) fn hide_note(&self, note: &SharedNote) {
+        let window = {
+            let mut note = note.borrow_mut();
+            note.layout.open = false;
+            if note.has_unsaved_changes() {
+                note.save(&self.store());
+            }
+            note.detach_window()
+        };
+        if let Some(window) = window {
+            let _ = window.hide();
+        }
+        self.schedule_layout_save();
+        self.update_list();
+        self.quit_if_nothing_is_shown();
+    }
+
+    pub(super) fn toggle_note(&self, note: &SharedNote) {
+        if note.borrow().is_shown() {
+            self.hide_note(note);
+        } else {
+            self.show_note(note, Focus::Window);
+            self.update_list();
+        }
+    }
+
+    /// Creates an empty note, next to `near` and with the same color.
+    pub(super) fn create_note(&self, near: Option<&SharedNote>) {
+        if self.list.get_is_folder_missing() {
+            self.show_list();
+            return self.show_message("The notes folder cannot be found");
+        }
+        let mut content = NoteContent::default();
+        let mut layout = WindowLayout::default();
+        if let Some(near) = near {
+            let near = near.borrow();
+            content.color = near.settings().color;
+            content.follows_system = near.settings().follows_system;
+            layout.position = near.layout.position.map(|position| position.map(|v| v + CASCADE_STEP));
+        }
+        let note = self.add_new_note(content, layout);
+        self.show_note(&note, Focus::Text);
+        self.update_list();
+    }
+
+    pub(super) fn add_new_note(&self, content: NoteContent, layout: WindowLayout) -> SharedNote {
+        let id = self.store().folder().new_id();
+        self.add_note(id, content, layout)
+    }
+
+    /// Adds a note that is not in the folder yet, and saves it.
+    pub(super) fn add_note(&self, id: String, content: NoteContent, layout: WindowLayout) -> SharedNote {
+        self.store().save(&id, content.serialize(), 0);
+        let note = NoteView::new(id, content, layout, 0);
+        self.notes.borrow_mut().insert(0, note.clone());
+        note
+    }
+}
+
+/// Connects the events of a window to its note.
+fn connect_window(window: &NoteWindow, note: &Weak<RefCell<NoteView>>) {
+    let target = note.clone();
+    window.on_text_pointer(move |kind, x, y, shift, is_right_button| {
+        run_on_note(&target, |note| match kind {
+            0 => note.pointer_pressed(x, y, shift, is_right_button),
+            1 => {
+                note.pointer_moved(x, y);
+                None
+            }
+            _ => {
+                note.pointer_released();
+                None
+            }
+        })
+    });
+    let target = note.clone();
+    window.on_key_pressed(move |text, ctrl, shift, alt| {
+        let key = crate::note::KeyPress { text: &text, ctrl, shift, alt };
+        let (is_used, request) = with_note(&target, |note| note.key_pressed(key)).unwrap_or((false, None));
+        if let Some(request) = request {
+            handle_request(&target, request);
+        }
+        is_used
+    });
+    let target = note.clone();
+    window.on_scrolled(move |distance| {
+        with_note(&target, |note| note.scroll_by(distance));
+    });
+    let target = note.clone();
+    window.on_scroll_to(move |position| {
+        with_note(&target, |note| note.scroll_to(position));
+    });
+    let target = note.clone();
+    window.on_hotspot_clicked(move |index| run_on_note(&target, |note| note.hotspot_clicked(index as usize)));
+    let target = note.clone();
+    window.on_command(move |command| run_window_command(&target, command));
+    let target = note.clone();
+    window.on_size_changed(move || {
+        with_note(&target, |note| note.size_changed());
+    });
+    let target = note.clone();
+    let this = window.as_weak();
+    window.on_desktop_theme_changed(move || {
+        let (target, this) = (target.clone(), this.clone());
+        defer(move || {
+            if let Some(window) = this.upgrade() {
+                with_note(&target, |note| note.set_desktop_dark(window.get_is_desktop_dark()));
+            }
+        });
+    });
+    let target = note.clone();
+    let this = window.as_weak();
+    window.on_rename_finished(move |is_accepted, name| {
+        let (target, this) = (target.clone(), this.clone());
+        defer(move || {
+            if is_accepted {
+                with_note(&target, |note| note.rename(&name));
+                app().update_list();
+            }
+            if let Some(window) = this.upgrade() {
+                window.invoke_focus_text();
+                // Slint turned the input method off when the name lost the focus: the text needs it.
+                window.window().with_winit_window(|window| window.set_ime_allowed(true));
+            }
+        });
+    });
+    // Alt+F4 hides the note. A window cannot be destroyed while it handles its own event.
+    let target = note.clone();
+    window.window().on_close_requested(move || {
+        let target = target.clone();
+        defer(move || handle_request(&target, Request::Hide));
+        slint::CloseRequestResponse::KeepWindowShown
+    });
+    connect_native_events(window, note);
+}
+
+/// Command chosen in a window: the keyboard goes back to the text.
+pub(super) fn run_window_command(note: &Weak<RefCell<NoteView>>, command: Command) {
+    if let Some(window) = note.upgrade().and_then(|note| note.borrow().window()) {
+        window.invoke_focus_text();
+    }
+    run_on_note(note, |note| note.run_command(command));
+}
+
+fn connect_native_events(window: &NoteWindow, note: &Weak<RefCell<NoteView>>) {
+    let target = note.clone();
+    let this = window.as_weak();
+    let is_prepared = Cell::new(false);
+    window.window().on_winit_window_event(move |window, event| {
+        // Slint creates the native window after `show`: its first event is the first time it can be changed.
+        if !is_prepared.get() {
+            is_prepared.set(true);
+            with_note(&target, |note| {
+                let border = colors::border_of(note.paper());
+                window.with_winit_window(|window| prepare_native_window(window, border, note.settings().pinned));
+            });
+        }
+        match event {
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                trace(format_args!("note {event:?}"));
+                // The window may open on a screen with another scale than expected.
+                let target = target.clone();
+                defer(move || {
+                    with_note(&target, |note| note.size_changed());
+                });
+            }
+            WindowEvent::RedrawRequested => trace(format_args!("note {event:?}")),
+            WindowEvent::Focused(is_focused) => {
+                let is_focused = *is_focused;
+                if is_focused {
+                    app().restore_focus(window);
+                    window.with_winit_window(|window| {
+                        window.set_ime_allowed(true);
+                        platform::raise_among_notes(window);
+                    });
+                    // Changes made on another computer are looked for before the user starts typing.
+                    app().store().scan();
+                }
+                let target = target.clone();
+                defer(move || {
+                    // A note stays active while its menu is open.
+                    if is_focused || !app().menu.is_open_on(&target) {
+                        with_note(&target, |note| note.set_active(is_focused));
+                    }
+                });
+            }
+            WindowEvent::Moved(position) => {
+                let position = position.to_logical::<f32>(window.scale_factor() as f64);
+                with_note(&target, |note| note.moved([position.x, position.y]));
+            }
+            WindowEvent::Ime(ime) => {
+                // While the note is being renamed, what is typed goes to its name.
+                if this.upgrade().is_some_and(|window| window.get_is_renaming()) {
+                    return EventResult::Propagate;
+                }
+                match ime {
+                    Ime::Preedit(text, _) => with_note(&target, |note| note.show_composition(text)),
+                    Ime::Commit(text) => with_note(&target, |note| note.commit_composition(text)),
+                    _ => None,
+                };
+                return EventResult::PreventDefault;
+            }
+            _ => {}
+        }
+        EventResult::Propagate
+    });
+}
+
+fn prepare_native_window(window: &Window, border: colors::Rgb, is_pinned: bool) {
+    window.set_ime_allowed(true);
+    platform::style_note_window(window, border, is_pinned);
+    // A screen may have been unplugged: bring the note back on the main one.
+    let (Ok(position), Some(main_screen)) = (window.outer_position(), window.primary_monitor()) else { return };
+    let is_on_a_screen = window.available_monitors().any(|screen| {
+        let (left, top) = (screen.position().x, screen.position().y);
+        let (width, height) = (screen.size().width as i32, screen.size().height as i32);
+        (left..left + width).contains(&(position.x + 40)) && (top - 10..top + height - 20).contains(&position.y)
+    });
+    if !is_on_a_screen {
+        let corner = main_screen.position();
+        window.set_outer_position(PhysicalPosition::new(corner.x + 120, corner.y + 120));
+    }
+}

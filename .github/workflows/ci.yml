@@ -1,0 +1,35 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+# A new push replaces the checks of the previous one.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
+      - name: Update Rust
+        run: rustup update stable --no-self-update && rustup component add clippy rustfmt
+      - name: Format
+        run: cargo fmt --check
+      # Style remarks are only shown: a new version of Rust may add some without any change here.
+      - name: Lints
+        run: cargo clippy --locked --all-targets -- -D clippy::correctness -D clippy::suspicious
+      - name: Tests
+        run: cargo test --locked --release
+      - name: Build
+        run: cargo build --locked --release

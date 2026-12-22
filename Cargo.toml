@@ -2,7 +2,7 @@
 name = "stick-it"
 version = "1.0.0"
 edition = "2024"
-description = "Post-it de bureau avec markdown en direct (Slint, rendu logiciel)"
+description = "Desktop sticky notes with live markdown"
 license = "MIT"
 
 [dependencies]
@@ -10,10 +10,14 @@ ab_glyph = "0.2.33"
 arboard = { version = "3.6", default-features = false }
 dirs = "6"
 png = { version = "0.17", default-features = false }
-# Déjà utilisé par ab_glyph : lecture du crénage OpenType (table GPOS) des polices intégrées.
+# Already used by ab_glyph. Reads the OpenType kerning (GPOS table) of the embedded fonts.
 ttf-parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout"] }
 unicode-segmentation = "1"
-slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030", "accessibility"] }
+slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030", "unstable-fontique-012", "accessibility"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Already used by winit. Notices changes in the notes folder (inotify).
+rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
 slint = { version = "1.19.1", default-features = false, features = ["system-tray"] }
@@ -21,6 +25,7 @@ windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Security",
+    "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Registry",
     "Win32_System_Threading",
@@ -41,7 +46,7 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# Le moteur de texte et le rendu logiciel sont les chemins chauds : vitesse plutôt que taille.
+# The text engine and the software renderer do most of the work: speed rather than size.
 [profile.release.package.stick-it]
 opt-level = 3
 [profile.release.package.i-slint-renderer-software]
