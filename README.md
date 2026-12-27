@@ -84,8 +84,8 @@ On Debian or Ubuntu, building needs `libfontconfig1-dev`. Under Wayland, Stick-I
 | `src/storage` | files, merge, state of this computer |
 | `src/platform` | what depends on the operating system |
 | `ui` | the interface, in Slint |
-| `bench` | measurements and screenshots on Windows |
+| `bench` | real use on Windows and Linux, with measurements and screenshots |
 
-Three GitHub workflows: `ci` (format, lints, tests and build on Linux and Windows), `bench` (memory, processor time, window order and screenshots on Windows) and `release` (a `v*` tag publishes the Windows and Linux archives).
+Three GitHub workflows: `ci` (format, lints, tests and build on Linux and Windows, then `bench/linux.sh` uses the application on a virtual screen), `bench` (memory, processor time, window order and screenshots on Windows) and `release` (a `v*` tag publishes the Windows and Linux archives).
 
 Embedded fonts: Inter and JetBrains Mono (OFL license), prepared by `tools/subset_fonts.py`. Emojis: [Noto Color Emoji](https://github.com/googlefonts/noto-emoji), © Google (licenses in `assets/emoji`), packed by `tools/pack_emoji.py`. Logo: `assets/logo`.

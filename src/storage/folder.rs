@@ -3,7 +3,7 @@
 //! `Folder` remembers the content of every file as this computer last read or wrote it. A file whose content differs
 //! was changed by someone else: it is never overwritten blindly, but reported as an `Event` so that both versions can
 //! be merged.
-use super::local_state::{self, LocalState};
+use super::local_state::LocalState;
 use super::{remove_leftovers, write_atomically};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -157,8 +157,9 @@ impl Folder {
     /// the file since, nothing is written and the change is returned, to be merged first.
     pub fn save(&mut self, id: &str, file: &str, version: u32) -> Option<Event> {
         let failed = |error: &str| Some(Event::SaveFailed { id: id.to_string(), error: error.to_string() });
-        if !self.path.is_dir() && local_state::is_chosen(&self.path) {
-            // Unplugged drive, folder moved by its cloud service… A new folder at the same place would hide the notes.
+        if !self.path.is_dir() {
+            // Unplugged drive, folder moved by its cloud service… A new one at the same place would prevent the notes
+            // from coming back there. The application only creates it when it starts for the first time.
             return failed("the notes folder cannot be found");
         }
         if !self.known.contains_key(id)
@@ -283,7 +284,8 @@ impl Folder {
 
     /// Moves a note to the `.trash` subfolder rather than destroying it, and returns its id there.
     pub fn trash(&mut self, id: &str) -> io::Result<String> {
-        fs::create_dir_all(self.path.join(TRASH))?;
+        // Fails if the notes folder itself is missing.
+        let _ = fs::create_dir(self.path.join(TRASH));
         // Another note of the same name may be in the trash already.
         let taken = self.trash_path(id).exists();
         let trashed_id = if taken { format!("{id} {}", self.new_id()) } else { id.to_string() };
@@ -344,7 +346,7 @@ impl Folder {
     fn adopt_old_trash(&self) {
         let old = self.path.join(OLD_TRASH);
         let Ok(entries) = fs::read_dir(&old) else { return };
-        let _ = fs::create_dir_all(self.path.join(TRASH));
+        let _ = fs::create_dir(self.path.join(TRASH));
         for entry in entries.flatten() {
             let target = self.path.join(TRASH).join(entry.file_name());
             if !target.exists() {
@@ -474,6 +476,10 @@ mod tests {
         work.scan();
         fs::rename(shared.0.join("notes"), shared.0.join("away")).unwrap();
         assert_eq!(work.scan(), (vec![], false));
+        // And nothing takes its place.
+        assert!(matches!(work.save("b", "new text", 0), Some(Event::SaveFailed { .. })));
+        assert!(work.trash("b").is_err());
+        assert!(!shared.0.join("notes").exists());
     }
 
     #[test]
@@ -612,7 +618,8 @@ mod tests {
         use std::collections::HashSet;
         for_each_seed(60, |random| {
             let shared = TestFolder::new(&format!("random-{}", random.below(usize::MAX)));
-            let others = ["photo.jpg", "notes.txt", "a.md.bak", "b", "sub/c.md", ".obsidian/app.json", ".trash/old.pdf"];
+            let others =
+                ["photo.jpg", "notes.txt", "a.md.bak", "b", "sub/c.md", ".obsidian/app.json", ".trash/old.pdf"];
             for name in others {
                 let path = shared.0.join("notes").join(name);
                 fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -671,7 +678,9 @@ mod tests {
             let names = fs::read_dir(shared.0.join("notes")).unwrap().map(|entry| entry.unwrap().file_name());
             let names: Vec<_> = names.map(|name| name.into_string().unwrap()).collect();
             let is_expected = |name: &String| {
-                name.ends_with(".md") || name == ".trash" || others.iter().any(|other| other.split('/').next() == Some(name))
+                name.ends_with(".md")
+                    || name == ".trash"
+                    || others.iter().any(|other| other.split('/').next() == Some(name))
             };
             assert!(names.iter().all(is_expected), "{names:?}");
         });

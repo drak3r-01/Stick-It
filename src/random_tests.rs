@@ -10,10 +10,68 @@ use crate::{colors, links};
 
 /// Pieces that mean something for the editor, and characters that are easily cut in the wrong place.
 const PIECES: [&str; 62] = [
-    "a", "word", "Été", "ß", "日本語", "한", "e\u{301}", "👍🏽", "👨‍👩‍👧", "🇫🇷", "❤️", "1️⃣", "\u{200D}", "\u{FE0F}", "\u{202E}",
-    "\u{A0}", " ", "  ", "    ", "\t", "\n", "\n\n", "\n", "\n", "- ", "* ", "+ ", "- [ ] ", "- [x] ", "[] ", "1. ", "9. ",
-    "999999999. ", "2) ", "> ", ">", "# ", "### ", "####### ", "```", "```rust", "---", "***", "**", "*", "_", "__", "~~",
-    "==", "++", "`", "``", "\\", "[", "](", ")", "[a](b)", "https://a.b/(c)", "http://", "!", "»", "«",
+    "a",
+    "word",
+    "Été",
+    "ß",
+    "日本語",
+    "한",
+    "e\u{301}",
+    "👍🏽",
+    "👨‍👩‍👧",
+    "🇫🇷",
+    "❤️",
+    "1️⃣",
+    "\u{200D}",
+    "\u{FE0F}",
+    "\u{202E}",
+    "\u{A0}",
+    " ",
+    "  ",
+    "    ",
+    "\t",
+    "\n",
+    "\n\n",
+    "\n",
+    "\n",
+    "- ",
+    "* ",
+    "+ ",
+    "- [ ] ",
+    "- [x] ",
+    "[] ",
+    "1. ",
+    "9. ",
+    "999999999. ",
+    "2) ",
+    "> ",
+    ">",
+    "# ",
+    "### ",
+    "####### ",
+    "```",
+    "```rust",
+    "---",
+    "***",
+    "**",
+    "*",
+    "_",
+    "__",
+    "~~",
+    "==",
+    "++",
+    "`",
+    "``",
+    "\\",
+    "[",
+    "](",
+    ")",
+    "[a](b)",
+    "https://a.b/(c)",
+    "http://",
+    "!",
+    "»",
+    "«",
 ];
 
 pub struct Random(u64);
@@ -176,7 +234,14 @@ fn every_line_can_be_drawn_and_clicked() {
         let (start, end) = (random.below(line.len() + 1), random.below(line.len() + 1));
         let selection = LineSelection { start: start.min(end), end: start.max(end), continues: true };
         let offset = random.below(100) as f32 - 50.0;
-        draw_line(&mut fonts, &mut canvas, &layout, (offset, offset), &theme, Some((selection, Paint::new([0; 3], 0.3))));
+        draw_line(
+            &mut fonts,
+            &mut canvas,
+            &layout,
+            (offset, offset),
+            &theme,
+            Some((selection, Paint::new([0; 3], 0.3))),
+        );
         draw_title(&mut fonts, &line, &theme, width as u32, 30);
         draw_miniature(&mut fonts, &random.text(30), &theme, width as u32, height as u32);
         FONTS.with(|cache| cache.replace(Some(fonts)));
@@ -237,7 +302,8 @@ fn links_only_lead_to_the_web() {
     for_each_seed(4000, |random| {
         let link = random.line();
         let is_safe = |address: &str| {
-            let scheme = ["https://", "http://", "mailto:"].iter().any(|scheme| address.to_lowercase().starts_with(scheme));
+            let scheme =
+                ["https://", "http://", "mailto:"].iter().any(|scheme| address.to_lowercase().starts_with(scheme));
             scheme && !address.contains(|c: char| c.is_whitespace() || c.is_control() || "\"'<>|\\`^".contains(c))
         };
         assert!(links::safe_address(&link).is_none_or(|address| is_safe(&address)), "{link:?}");

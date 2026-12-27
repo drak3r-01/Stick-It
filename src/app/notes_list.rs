@@ -1,7 +1,6 @@
 //! The window that lists the notes, the trash, and the choice of the notes folder.
 use super::note_windows::Focus;
 use super::{App, Area, app, create_window, defer, notes_from_files, start_store};
-use crate::{CardPictures, MessageWindow, NoteCard, NoteWindow};
 use crate::colors;
 use crate::editor::markdown;
 use crate::note::{NoteView, SharedNote};
@@ -11,6 +10,7 @@ use crate::storage::local_state::{self, LocalState};
 use crate::storage::store::NoteStore;
 use crate::storage::{NoteContent, WindowLayout};
 use crate::text::{self, Theme};
+use crate::{CardPictures, MessageWindow, NoteCard, NoteWindow};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{ComponentHandle, Image, Model, PhysicalPosition, PhysicalSize, TimerMode};
 use std::cell::Cell;

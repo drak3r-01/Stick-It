@@ -87,7 +87,8 @@ pub fn starts_with_session() -> bool {
 pub fn set_starts_with_session(enabled: bool) {
     let (Some(path), Ok(program)) = (autostart_file(), std::env::current_exe()) else { return };
     let _ = if enabled {
-        let file = format!("[Desktop Entry]\nType=Application\nName=Stick-It\nIcon=stick-it\n{}\n", exec_line(&program));
+        let file =
+            format!("[Desktop Entry]\nType=Application\nName=Stick-It\nIcon=stick-it\n{}\n", exec_line(&program));
         path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, file))
     } else {
         std::fs::remove_file(&path)

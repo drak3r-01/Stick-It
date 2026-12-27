@@ -236,7 +236,10 @@ mod tests {
     fn layout_of_version_1_0_is_read() {
         let parsed = NoteContent::parse("---\ncolor: #123456\npos: 10,20\nsize: 300,200\nopen: false\n---\nhi");
         let layout = parsed.layout.unwrap();
-        assert_eq!((layout.position, layout.size, layout.open), (Some(ScreenPosition::Logical([10.0, 20.0])), [300.0, 200.0], false));
+        assert_eq!(
+            (layout.position, layout.size, layout.open),
+            (Some(ScreenPosition::Logical([10.0, 20.0])), [300.0, 200.0], false)
+        );
         assert!(!parsed.content.serialize().contains("pos:"));
     }
 
@@ -245,7 +248,10 @@ mod tests {
         let parsed = NoteContent::parse("---\ncolor: x\nsize: 1e30,NaN\npos: inf,5\nfont: NaN\n---\nt");
         assert_eq!((parsed.layout.is_none(), parsed.content.font_size), (true, DEFAULT_FONT_SIZE));
         let layout = NoteContent::parse("---\nsize: 99999,1\npos: -1e9,20\n---\nt").layout.unwrap();
-        assert_eq!((layout.size, layout.position), ([8000.0, 140.0], Some(ScreenPosition::Logical([-100_000.0, 20.0]))));
+        assert_eq!(
+            (layout.size, layout.position),
+            ([8000.0, 140.0], Some(ScreenPosition::Logical([-100_000.0, 20.0])))
+        );
     }
 
     #[test]
@@ -288,7 +294,10 @@ mod tests {
             text: "# Groceries\n\n- [ ] **Fresh** bread\n[site](https://a.org)".into(),
             ..Default::default()
         };
-        assert_eq!((note.display_title().as_str(), note.preview().as_str()), ("Groceries", "- [ ] **Fresh** bread\n[site](https://a.org)"));
+        assert_eq!(
+            (note.display_title().as_str(), note.preview().as_str()),
+            ("Groceries", "- [ ] **Fresh** bread\n[site](https://a.org)")
+        );
         note.title = NoteContent::clean_title("  My\tname \n ");
         assert_eq!((note.display_title().as_str(), note.preview().starts_with("# Groceries")), ("My name", true));
         assert_eq!(NoteContent::default().display_title(), "Empty note");

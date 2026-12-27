@@ -78,7 +78,9 @@ mod tests {
         let mut fonts = Fonts::load();
         let theme = Theme::on_paper(PALETTE[0], 12.0);
         let long = "word ".repeat(200) + &"x".repeat(900);
-        for text in ["", "…", "……", "short", "👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧", "# T\n- [x] a\n```\ncode", "e\u{301}e\u{301}e\u{301}e\u{301}", &long] {
+        for text in
+            ["", "…", "……", "short", "👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧", "# T\n- [x] a\n```\ncode", "e\u{301}e\u{301}e\u{301}e\u{301}", &long]
+        {
             for (width, height) in [(0, 0), (1, 1), (9, 80), (200, 20), (200, 80)] {
                 let title = draw_title(&mut fonts, text, &theme, width, height);
                 let miniature = draw_miniature(&mut fonts, text, &theme, width, height);
@@ -95,7 +97,9 @@ mod tests {
         let theme = Theme::on_paper(PALETTE[0], 12.0);
         let last_row_is_paper = |text: &str| {
             let picture = draw_miniature(&mut fonts, text, &theme, 100, 60);
-            picture.as_slice()[59 * 100..].iter().all(|p| [p.r, p.g, p.b].iter().zip(PALETTE[0]).all(|(a, b)| a.abs_diff(b) < 20))
+            picture.as_slice()[59 * 100..]
+                .iter()
+                .all(|p| [p.r, p.g, p.b].iter().zip(PALETTE[0]).all(|(a, b)| a.abs_diff(b) < 20))
         };
         assert!([&"word\n".repeat(9), "one"].map(String::from).iter().map(String::as_str).all(last_row_is_paper));
     }
