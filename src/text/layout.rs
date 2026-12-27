@@ -28,17 +28,24 @@ pub struct Row {
 /// Place where the caret can stand.
 #[derive(Clone, Copy, Debug)]
 pub struct CaretStop {
-    pub byte: usize,
+    /// 32 bits keep the million stops of a huge line small.
+    byte: u32,
     pub x: f32,
-    row: u16,
+    row: u32,
     /// End of a wrapped row: same byte as the start of the next row, at another place on the screen.
     ends_row: bool,
+}
+
+impl CaretStop {
+    fn byte(&self) -> usize {
+        self.byte as usize
+    }
 }
 
 #[derive(Clone, Copy)]
 pub struct PlacedGlyph {
     pub x: f32,
-    pub row: u16,
+    pub row: u32,
     pub face: u8,
     pub id: u16,
     pub size: f32,
@@ -48,7 +55,7 @@ pub struct PlacedGlyph {
 #[derive(Clone, Copy)]
 pub struct PlacedEmoji {
     pub x: f32,
-    pub row: u16,
+    pub row: u32,
     pub font_size: f32,
     pub png: Png,
     pub opacity: f32,
@@ -67,7 +74,7 @@ pub enum RunKind {
 #[derive(Clone, Copy)]
 pub struct Run {
     pub kind: RunKind,
-    pub row: u16,
+    pub row: u32,
     pub start_x: f32,
     pub end_x: f32,
     pub font_size: f32,
@@ -368,11 +375,11 @@ impl LineLayout {
         max_x: f32,
     ) {
         self.row_starts.push(self.caret_stops.len() as u32);
-        let row = row_index as u16;
+        let row = row_index as u32;
         let mut x = self.rows[row_index].start_x;
         for item in items {
             // Spaces at the end of a row do not go beyond the edge.
-            self.caret_stops.push(CaretStop { byte: item.byte, x: x.min(max_x), row, ends_row: false });
+            self.caret_stops.push(CaretStop { byte: item.byte as u32, x: x.min(max_x), row, ends_row: false });
             let style = item.style;
             match item.drawing {
                 Drawing::Glyph { face, id, size } => {
@@ -407,13 +414,13 @@ impl LineLayout {
             }
             x += item.advance;
         }
-        self.caret_stops.push(CaretStop { byte: end_byte, x: x.min(max_x), row, ends_row: is_wrapped });
+        self.caret_stops.push(CaretStop { byte: end_byte as u32, x: x.min(max_x), row, ends_row: is_wrapped });
     }
 
     fn place_links(&mut self, parsed: &ParsedLine) {
         for link in &parsed.links {
             for (index, row) in self.rows.iter().enumerate() {
-                let inside = |stop: &&CaretStop| (link.start..=link.end).contains(&stop.byte);
+                let inside = |stop: &&CaretStop| (link.start..=link.end).contains(&stop.byte());
                 let mut stops = self.stops_of_row(index).iter().filter(inside).map(|stop| stop.x);
                 let Some(start) = stops.next() else { continue };
                 let width = stops.next_back().unwrap_or(start) - start;
@@ -434,8 +441,8 @@ impl LineLayout {
     /// Horizontal position and row of the caret at `byte`. Where the line wraps, the same byte is at the end of a row
     /// (`at_row_end`) and at the start of the next one.
     pub fn caret_position(&self, byte: usize, at_row_end: bool) -> (f32, usize) {
-        let first = self.caret_stops.partition_point(|stop| stop.byte < byte);
-        let here = || self.caret_stops[first..].iter().take_while(|stop| stop.byte == byte);
+        let first = self.caret_stops.partition_point(|stop| stop.byte() < byte);
+        let here = || self.caret_stops[first..].iter().take_while(|stop| stop.byte() == byte);
         let stop = here().find(|stop| stop.ends_row == at_row_end).or_else(|| here().next());
         // Never happens for a valid byte: the nearest stop before it.
         let stop = stop.unwrap_or(&self.caret_stops[first.saturating_sub(1)]);
@@ -453,13 +460,13 @@ impl LineLayout {
                 nearest = stop;
             }
         }
-        (nearest.byte, nearest.ends_row)
+        (nearest.byte(), nearest.ends_row)
     }
 
     /// First and last bytes of a row.
     pub fn row_bytes(&self, row: usize) -> (usize, usize) {
         let stops = self.stops_of_row(row);
-        (stops[0].byte, stops[stops.len() - 1].byte)
+        (stops[0].byte(), stops[stops.len() - 1].byte())
     }
 
     /// Left and right ends of the text of a row.
@@ -539,16 +546,16 @@ mod tests {
         assert!(layout.rows.len() > 40);
         for byte in (0..text.len()).filter(|byte| text.is_char_boundary(*byte)).step_by(7) {
             for at_row_end in [false, true] {
-                let exact = stops.iter().find(|stop| stop.byte == byte && stop.ends_row == at_row_end);
-                let expected = exact.or_else(|| stops.iter().find(|stop| stop.byte == byte)).unwrap();
+                let exact = stops.iter().find(|stop| stop.byte() == byte && stop.ends_row == at_row_end);
+                let expected = exact.or_else(|| stops.iter().find(|stop| stop.byte() == byte)).unwrap();
                 assert_eq!(layout.caret_position(byte, at_row_end), (expected.x, expected.row as usize), "{byte}");
             }
         }
         for row in 0..layout.rows.len() {
             let mut in_row = stops.iter().filter(|stop| stop.row as usize == row);
             let first = in_row.next().unwrap();
-            assert_eq!(layout.row_bytes(row), (first.byte, in_row.next_back().unwrap_or(first).byte));
-            assert_eq!(layout.byte_at(-5.0, layout.rows[row].top + 2.0).0, first.byte);
+            assert_eq!(layout.row_bytes(row), (first.byte(), in_row.next_back().unwrap_or(first).byte()));
+            assert_eq!(layout.byte_at(-5.0, layout.rows[row].top + 2.0).0, first.byte());
         }
     }
 }

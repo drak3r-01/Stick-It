@@ -17,6 +17,8 @@ mod editor;
 mod links;
 mod note;
 mod platform;
+#[cfg(test)]
+mod random_tests;
 mod storage;
 mod text;
 

@@ -1,22 +1,36 @@
 // "Notes" window: all the notes as cards, search, trash, and the folder where they are stored.
 import { ListView } from "std-widgets.slint";
-import { Button, Icon, IconButton, TooltipLayer } from "controls.slint";
+import { Button, Fold, Icon, IconButton, MessageBar, TaskProgress, TextButton, TooltipLayer, TwoNotes } from "controls.slint";
 import { Icons, Theme } from "theme.slint";
 
 export struct NoteCard {
     id: string,
     title: string,
+    // First lines, in markdown.
     preview: string,
     paper: color,
     ink: color,
+    accent: color,
+    is-dark-paper: bool,
+    tasks-done: int,
+    task-count: int,
     is-shown: bool,
     is-pinned: bool,
+}
+
+// Draws the text of the cards, which exist only while they are visible.
+export global CardPictures {
+    // Sizes are in physical pixels.
+    pure callback title(/* text */ string, /* paper */ color, /* pixels per point */ float, /* width */ float) -> image;
+    pure callback preview(/* markdown */ string, /* paper */ color, /* pixels per point */ float, /* width */ float, /* height */ float) -> image;
 }
 
 component Card inherits Rectangle {
     in property <NoteCard> note;
     in property <bool> is-in-trash;
     in property <bool> is-renaming;
+    // Reached with the keyboard.
+    in property <bool> is-current;
     callback opened();
     callback menu-requested(length, length);
     callback shown-toggled();
@@ -29,13 +43,12 @@ component Card inherits Rectangle {
 
     border-radius: 14px;
     background: root.note.paper;
-    border-width: 1px;
-    border-color: root.is-hovered ? root.note.ink.with-alpha(0.3) : root.note.ink.with-alpha(0.08);
+    border-width: root.is-current ? 2.5px : 1px;
+    border-color: root.is-current ? Theme.accent : root.is-hovered ? root.note.ink.with-alpha(0.3) : root.note.ink.with-alpha(0.08);
     animate border-color { duration: 120ms; }
     drop-shadow-blur: root.is-hovered ? 12px : 5px;
     drop-shadow-color: Theme.shadow;
     drop-shadow-offset-y: root.is-hovered ? 4px : 1px;
-    opacity: root.is-faded && !root.is-hovered ? 0.62 : 1;
     accessible-role: list-item;
     accessible-label: root.note.title;
     accessible-action-default => { root.opened(); }
@@ -53,14 +66,30 @@ component Card inherits Rectangle {
         padding: 12px;
         spacing: 4px;
         alignment: start;
-        if !root.is-renaming: Text {
+        if !root.is-renaming: HorizontalLayout {
             height: 20px;
-            text: root.note.title;
-            color: root.note.ink;
-            font-size: 14px;
-            font-weight: 600;
-            overflow: elide;
-            vertical-alignment: center;
+            spacing: 6px;
+            title-area := Rectangle {
+                horizontal-stretch: 1;
+                Image {
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    height: 100%;
+                    source: CardPictures.title(root.note.title, root.note.paper, 1px / 1phx, self.width / 1phx);
+                    image-rendering: pixelated;
+                }
+            }
+            // State of the note.
+            if root.note.task-count > 0: TaskProgress {
+                done: root.note.tasks-done;
+                total: root.note.task-count;
+                ink: root.note.ink;
+                accent: root.note.accent;
+                on-accent: root.note.is-dark-paper ? #1d1d1f : #ffffff;
+            }
+            if root.note.is-pinned: VerticalLayout { alignment: center; Icon { size: 13px; commands: Icons.pin; color: root.note.ink.with-alpha(0.55); } }
+            if root.is-faded: VerticalLayout { alignment: center; Icon { size: 14px; commands: Icons.eye-off; color: root.note.ink.with-alpha(0.6); } }
         }
         if root.is-renaming: Rectangle {
             height: 24px;
@@ -84,23 +113,19 @@ component Card inherits Rectangle {
                 changed has-focus => { if (!self.has-focus) { root.renamed(self.text); } }
             }
         }
-        Text {
-            height: 72px;
-            text: root.note.preview;
-            color: root.note.ink.with-alpha(0.66);
-            font-size: 12.5px;
-            wrap: word-wrap;
-            overflow: elide;
+        Rectangle {
+            height: 76px;
+            Image {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+                source: CardPictures.preview(root.note.preview, root.note.paper, 1px / 1phx, self.width / 1phx, self.height / 1phx);
+                image-rendering: pixelated;
+            }
         }
     }
-    // State of the note, replaced by the buttons under the pointer.
-    if !root.is-hovered && (root.is-faded || root.note.is-pinned): Icon {
-        x: parent.width - 24px;
-        y: parent.height - 24px;
-        size: 14px;
-        commands: root.is-faded ? Icons.eye-off : Icons.pin;
-        color: root.note.ink.with-alpha(0.5);
-    }
+    Fold { x: parent.width - self.width; y: parent.height - self.height; paper: root.note.paper; is-dark-paper: root.note.is-dark-paper; corner-radius: root.border-radius; size: 22px; }
     Rectangle {
         x: parent.width - self.width - 7px;
         y: parent.height - self.height - 7px;
@@ -169,6 +194,9 @@ export component ListWindow inherits Window {
     // Temporary message at the bottom of the window.
     in property <string> message;
     in property <bool> can-undo-trash;
+    in property <int> trash-count;
+    // Asks for a confirmation.
+    in-out property <bool> is-emptying-trash;
     in-out property <bool> shows-trash;
     in-out property <string> search-text;
     // Id of the note being renamed, or empty.
@@ -182,6 +210,9 @@ export component ListWindow inherits Window {
     callback trash-note(string);
     callback restore-note(string);
     callback undo-trash();
+    callback empty-trash();
+    // Looks for the missing notes folder again.
+    callback find-folder();
     callback rename-note(string, string);
     callback open-note-menu(string, length, length);
     // The search or the tab changed.
@@ -190,6 +221,21 @@ export component ListWindow inherits Window {
     callback pick-folder();
     callback desktop-theme-changed();
     changed is-desktop-dark => { root.desktop-theme-changed(); }
+
+    // Card reached with the arrow keys, or -1.
+    in-out property <int> current-card: -1;
+    changed search-text => { list.content-y = 0; root.current-card = -1; root.is-emptying-trash = false; }
+    changed shows-trash => { list.content-y = 0; root.current-card = -1; root.is-emptying-trash = false; }
+    // Moves by some cards, and keeps the new one visible.
+    function move-to(index: int) {
+        root.current-card = clamp(index, 0, root.notes.length - 1);
+        current-top = floor(root.current-card / root.columns) * root.row-height;
+        list.content-y = clamp(list.content-y, list.visible-height - current-top - root.row-height, -current-top);
+    }
+    property <length> current-top;
+    property <length> row-height: 124px + root.gap;
+    public function focus-cards() { keys.focus(); }
+    public function focus-search() { search.focus(); search.select-all(); }
 
     property <int> columns: root.width < 380px ? 1 : root.width < 700px ? 2 : root.width < 1000px ? 3 : 4;
     property <length> gap: 12px;
@@ -204,10 +250,28 @@ export component ListWindow inherits Window {
     min-height: 380px;
     background: Theme.background;
 
-    FocusScope {
+    keys := FocusScope {
         key-pressed(event) => {
             if (event.modifiers.control && (event.text == "n" || event.text == "N")) { root.new-note(); return accept; }
-            if (event.modifiers.control && (event.text == "f" || event.text == "F")) { search.focus(); return accept; }
+            if (event.modifiers.control && (event.text == "f" || event.text == "F")) { root.focus-search(); return accept; }
+            if (root.renamed-note != "" || root.notes.length == 0) { return reject; }
+            if (event.text == Key.RightArrow) { root.move-to(root.current-card + 1); return accept; }
+            if (event.text == Key.LeftArrow) { root.move-to(root.current-card - 1); return accept; }
+            if (event.text == Key.DownArrow) { root.move-to(root.current-card < 0 ? 0 : root.current-card + root.columns); return accept; }
+            if (event.text == Key.UpArrow) {
+                if (root.current-card < root.columns) { root.current-card = -1; root.focus-search(); } else { root.move-to(root.current-card - root.columns); }
+                return accept;
+            }
+            if (event.text == Key.Home) { root.move-to(0); return accept; }
+            if (event.text == Key.End) { root.move-to(root.notes.length - 1); return accept; }
+            if (event.text == Key.Escape) { root.current-card = -1; return accept; }
+            if (root.current-card < 0 || root.current-card >= root.notes.length) { return reject; }
+            if (event.text == Key.Return) {
+                if (root.shows-trash) { root.restore-note(root.notes[root.current-card].id); } else { root.open-note(root.notes[root.current-card].id); }
+                return accept;
+            }
+            if (!root.shows-trash && event.text == Key.F2) { root.renamed-note = root.notes[root.current-card].id; return accept; }
+            if (!root.shows-trash && event.text == Key.Delete) { root.trash-note(root.notes[root.current-card].id); return accept; }
             reject
         }
         VerticalLayout {
@@ -249,6 +313,7 @@ export component ListWindow inherits Window {
                         text <=> root.search-text;
                         edited => { root.filter-changed(); }
                         key-pressed(event) => {
+                            if ((event.text == Key.DownArrow || event.text == Key.Return) && root.notes.length > 0) { keys.focus(); root.move-to(0); return accept; }
                             if (event.text == Key.Escape && self.text != "") { self.text = ""; root.filter-changed(); return accept; }
                             reject
                         }
@@ -281,7 +346,7 @@ export component ListWindow inherits Window {
                     vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                     horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                     for row in ceil(root.notes.length / root.columns): Rectangle {
-                        height: 124px + root.gap;
+                        height: root.row-height;
                         property <length> card-width: (root.width - 40px - (root.columns - 1) * root.gap) / root.columns;
                         for column in root.columns: Rectangle {
                             property <int> index: row * root.columns + column;
@@ -293,6 +358,7 @@ export component ListWindow inherits Window {
                                 property <NoteCard> current: root.notes[parent.index];
                                 note: self.current;
                                 is-in-trash: root.shows-trash;
+                                is-current: root.current-card == parent.index && keys.has-focus;
                                 is-renaming: root.renamed-note != "" && root.renamed-note == self.current.id;
                                 opened => { if (!root.shows-trash) { root.open-note(self.current.id); } }
                                 shown-toggled => { root.toggle-note(self.current.id); }
@@ -318,8 +384,16 @@ export component ListWindow inherits Window {
                     spacing: 6px;
                     HorizontalLayout {
                         alignment: center;
-                        Icon { size: 34px; commands: root.shows-trash ? Icons.trash : Icons.note; color: Theme.secondary-text; stroke-width: 1.1px; }
+                        if !root.shows-trash && root.search-text == "" && !root.is-folder-missing: TwoNotes { }
+                        if root.shows-trash || root.search-text != "" || root.is-folder-missing: Rectangle {
+                            width: 64px;
+                            height: 64px;
+                            border-radius: 20px;
+                            background: Theme.field;
+                            Icon { size: 28px; commands: root.is-folder-missing ? Icons.folder : root.search-text != "" ? Icons.search : Icons.trash; color: Theme.secondary-text; stroke-width: 1.8px; }
+                        }
                     }
+                    Rectangle { height: 8px; }
                     Text {
                         text: root.is-folder-missing ? "Folder not found" : root.search-text != "" ? "No result" : root.shows-trash ? "The trash is empty" : "No notes yet";
                         color: Theme.text;
@@ -328,15 +402,20 @@ export component ListWindow inherits Window {
                         horizontal-alignment: center;
                     }
                     Text {
-                        text: root.is-folder-missing ? "Reconnect its drive, then start Stick-It again." : root.search-text != "" ? "Try another word." : root.shows-trash ? "Deleted notes stay here." : "Click “New note” to write one.";
+                        text: root.is-folder-missing ? "Is its drive connected?" : root.search-text != "" ? "Try another word." : root.shows-trash ? "Nothing to restore." : "Click “New note” to write one.";
                         color: Theme.secondary-text;
                         font-size: 12.5px;
                         horizontal-alignment: center;
                     }
+                    if root.is-folder-missing: HorizontalLayout {
+                        alignment: center;
+                        padding-top: 8px;
+                        Button { text: "Look again"; clicked => { root.find-folder(); } }
+                    }
                 }
             }
             Rectangle { height: 1px; background: Theme.outline; }
-            HorizontalLayout {
+            if !root.shows-trash || root.is-folder-missing: HorizontalLayout {
                 height: 40px;
                 padding-left: 20px;
                 padding-right: 12px;
@@ -358,18 +437,28 @@ export component ListWindow inherits Window {
                 }
                 if root.can-pick-folder: VerticalLayout {
                     alignment: center;
-                    Rectangle {
-                        width: change.preferred-width + 16px;
-                        height: 26px;
-                        border-radius: 7px;
-                        background: change-touch.has-hover ? Theme.hover : transparent;
-                        accessible-role: button;
-                        accessible-label: "Change the notes folder";
-                        accessible-action-default => { root.pick-folder(); }
-                        change := Text { text: "Change…"; color: Theme.accent; font-size: 12px; font-weight: 600; }
-                        change-touch := TouchArea { clicked => { root.pick-folder(); } }
-                    }
+                    TextButton { text: "Change…"; description: "Change the notes folder"; clicked => { root.pick-folder(); } }
                 }
+            }
+            // The trash replaces the folder.
+            if root.shows-trash && !root.is-folder-missing: HorizontalLayout {
+                height: 40px;
+                padding-left: 20px;
+                padding-right: 12px;
+                spacing: 4px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.trash-count == 0 ? "Deleted notes stay here until you empty the trash." : root.is-emptying-trash ? "Delete " + root.trash-count + (root.trash-count == 1 ? " note" : " notes") + " for good?" : root.trash-count + (root.trash-count == 1 ? " note" : " notes") + " in the trash";
+                    color: root.is-emptying-trash ? Theme.text : Theme.secondary-text;
+                    font-size: 12px;
+                    font-weight: root.is-emptying-trash ? 600 : 400;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if root.trash-count > 0 && !root.is-emptying-trash: VerticalLayout { alignment: center; TextButton { text: "Empty trash…"; clicked => { root.is-emptying-trash = true; } } }
+                // Not where the first button was, in case of a double click.
+                if root.is-emptying-trash: VerticalLayout { alignment: center; TextButton { text: "Delete"; ink: Theme.danger; clicked => { root.is-emptying-trash = false; root.empty-trash(); } } }
+                if root.is-emptying-trash: VerticalLayout { alignment: center; TextButton { text: "Cancel"; ink: Theme.text; clicked => { root.is-emptying-trash = false; } } }
             }
         }
         // ---------- Message ----------
@@ -379,7 +468,7 @@ export component ListWindow inherits Window {
             property <string> message: root.message;
             changed message => { if (self.message != "") { self.text = self.message; } }
             y: parent.height - self.height - 54px;
-            width: min(parent.width - 40px, message-content.preferred-width);
+            width: min(parent.width - 40px, bar.preferred-width);
             height: 40px;
             border-radius: 13px;
             background: Theme.overlay;
@@ -389,25 +478,12 @@ export component ListWindow inherits Window {
             opacity: root.message != "" ? 1 : 0;
             visible: self.opacity > 0;
             animate opacity { duration: 160ms; easing: ease-out; }
-            message-content := HorizontalLayout {
-                padding-left: 16px;
-                padding-right: root.can-undo-trash ? 6px : 16px;
-                spacing: 8px;
-                Text { horizontal-stretch: 1; text: toast.text; color: Theme.on-overlay; font-size: 12.5px; font-weight: 500; vertical-alignment: center; overflow: elide; }
-                if root.can-undo-trash: VerticalLayout {
-                    alignment: center;
-                    Rectangle {
-                        width: undo.preferred-width + 20px;
-                        height: 28px;
-                        border-radius: 8px;
-                        background: undo-touch.has-hover ? #ffffff1c : transparent;
-                        accessible-role: button;
-                        accessible-label: "Undo";
-                        accessible-action-default => { root.undo-trash(); }
-                        undo := Text { text: "Undo"; color: Theme.overlay-accent; font-size: 12.5px; font-weight: 600; }
-                        undo-touch := TouchArea { clicked => { root.undo-trash(); } }
-                    }
-                }
+            bar := MessageBar {
+                width: 100%;
+                border-radius: toast.border-radius;
+                text: toast.text;
+                can-undo: root.can-undo-trash;
+                undo => { root.undo-trash(); }
             }
         }
         TooltipLayer { window-width: root.width; window-height: root.height; }

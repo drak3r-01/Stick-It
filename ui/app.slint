@@ -2,11 +2,14 @@
 import { ActiveFormats, Command } from "controls.slint";
 import { Hotspot, LinePicture, NoteWindow } from "note_window.slint";
 import { MenuWindow } from "menu_window.slint";
-import { ListWindow, NoteCard } from "list_window.slint";
+import { MessageWindow } from "message_window.slint";
+import { CardPictures, ListWindow, NoteCard } from "list_window.slint";
 
-export { ActiveFormats, Command, Hotspot, LinePicture, ListWindow, MenuWindow, NoteCard, NoteWindow }
+export { ActiveFormats, CardPictures, Command, Hotspot, LinePicture, ListWindow, MenuWindow, MessageWindow, NoteCard, NoteWindow }
 
 export component TrayIcon inherits SystemTrayIcon {
+    // In pixels.
+    in property <int> icon-size: 32;
     in property <bool> starts-with-session;
     callback new-note();
     callback show-all-notes();
@@ -14,7 +17,11 @@ export component TrayIcon inherits SystemTrayIcon {
     callback toggle-starts-with-session();
     callback quit();
 
-    icon: @image-url("../assets/logo/png/icon-32.png");
+    // Each size has its own drawing: a reduced one would be blurry.
+    icon: root.icon-size <= 16 ? @image-url("../assets/logo/png/icon-16.png")
+        : root.icon-size <= 20 ? @image-url("../assets/logo/png/icon-20.png")
+        : root.icon-size <= 24 ? @image-url("../assets/logo/png/icon-24.png")
+        : @image-url("../assets/logo/png/icon-32.png");
     tooltip: "Stick-It";
     title: "Stick-It";
     clicked => { root.show-list(); }
@@ -23,7 +30,7 @@ export component TrayIcon inherits SystemTrayIcon {
         MenuItem { title: "Show all notes"; activated => { root.show-all-notes(); } }
         MenuItem { title: "Notes list…"; activated => { root.show-list(); } }
         MenuSeparator { }
-        MenuItem { title: root.starts-with-session ? "✓ Start with Windows" : "Start with Windows"; activated => { root.toggle-starts-with-session(); } }
+        MenuItem { title: "Start automatically"; checkable: true; checked: root.starts-with-session; activated => { root.toggle-starts-with-session(); } }
         MenuItem { title: "Quit Stick-It"; activated => { root.quit(); } }
     }
 }

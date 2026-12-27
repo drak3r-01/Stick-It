@@ -74,6 +74,7 @@ fn shortcut(key: KeyPress) -> Option<Command> {
         ("7" | "&", true) => Command::Numbers,
         ("." | ">", true) => Command::Quote,
         ("n", _) => Command::NewNote,
+        ("f", _) => Command::SearchNotes,
         ("w", _) => Command::Hide,
         ("=" | "+", _) => Command::BiggerText,
         ("-" | "_", _) => Command::SmallerText,
@@ -346,7 +347,10 @@ impl NoteView {
         let (start, end) = self.document.selection();
         if is_back {
             formatting::outdent_lines(&mut self.document);
-        } else if start.line != end.line || markdown::is_list_item(self.document.line(start.line)) {
+        } else if start.line != end.line
+            || (markdown::is_list_item(self.document.line(start.line))
+                && !markdown::is_code(self.document.lines(), start.line))
+        {
             formatting::indent_lines(&mut self.document);
         } else {
             self.document.insert("\t", EditKind::Typing);

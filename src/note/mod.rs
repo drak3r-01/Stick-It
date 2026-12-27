@@ -13,7 +13,7 @@ use crate::editor::formatting::{self, ParagraphStyle};
 use crate::editor::{Document, EditKind, Position};
 use crate::storage::note_content::DEFAULT_FONT_SIZE;
 use crate::storage::store::NoteStore;
-use crate::storage::{NoteContent, WindowLayout};
+use crate::storage::{NoteContent, ScreenPosition, WindowLayout};
 use crate::{Command, NoteWindow, platform};
 use display::Display;
 pub use input::KeyPress;
@@ -45,6 +45,7 @@ pub enum Request {
     Hide,
     Trash,
     ShowList,
+    SearchNotes,
     OpenLink(String),
     /// The color, the name or another setting changed: the list must show it.
     UpdateList,
@@ -197,6 +198,10 @@ impl NoteView {
         if !is_active {
             self.shows_toolbar = false;
             self.stop_dragging();
+            // The user goes elsewhere, maybe to shut the computer down: nothing must wait.
+            if self.has_unsaved_changes() {
+                self.save(&app().store());
+            }
         }
         self.refresh(false);
         if is_active {
@@ -216,10 +221,11 @@ impl NoteView {
         }
     }
 
-    pub fn moved(&mut self, position: [f32; 2]) {
-        let position = position.map(f32::round);
-        if self.layout.position != Some(position) {
-            self.layout.position = Some(position);
+    /// `position`: in physical pixels.
+    pub fn moved(&mut self, position: [i32; 2]) {
+        let position = Some(ScreenPosition::Physical(position));
+        if self.layout.position != position {
+            self.layout.position = position;
             app().schedule_layout_save();
         }
     }
@@ -375,6 +381,7 @@ impl NoteView {
             }
             Command::NewNote => Request::NewNote,
             Command::ShowList => Request::ShowList,
+            Command::SearchNotes => Request::SearchNotes,
             Command::Hide => Request::Hide,
             Command::Trash => Request::Trash,
             Command::OpenFormatMenu => Request::OpenFormatMenu,

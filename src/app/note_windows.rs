@@ -1,22 +1,21 @@
 //! Windows of the notes: creation, native events, notes that appear and disappear.
+use super::placement::{self, CASCADE_STEP};
 use super::{App, app, create_window, defer, handle_request, run_on_note};
 use crate::colors;
 use crate::diagnostics::trace;
 use crate::note::{NoteView, Request, SharedNote, with_note};
 use crate::platform::{self, WindowKind};
-use crate::storage::{NoteContent, WindowLayout};
+use crate::storage::{NoteContent, ScreenPosition, WindowLayout};
 use crate::{Command, NoteWindow};
 use slint::winit_030::winit::dpi::PhysicalPosition;
-use slint::winit_030::winit::event::{Ime, WindowEvent};
-use slint::winit_030::winit::window::Window;
+use slint::winit_030::winit::event::{ElementState, Ime, MouseButton, WindowEvent};
+use slint::winit_030::winit::window::{ResizeDirection, Window};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
-use slint::{ComponentHandle, LogicalPosition, LogicalSize};
+use slint::{ComponentHandle, LogicalPosition, LogicalSize, WindowPosition};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
-/// Offset between a note and the one created from it.
-const CASCADE_STEP: f32 = 28.0;
 /// A window that takes the focus so soon after a note appeared by itself was not chosen by the user.
 const FOCUS_PROTECTION: Duration = Duration::from_millis(500);
 
@@ -44,13 +43,18 @@ impl App {
         }
         let kind = if focus == Focus::Unchanged { WindowKind::QuietNote } else { WindowKind::Note };
         let Ok(window) = create_window(kind, NoteWindow::new) else { return };
+        // For a note that was never shown on this computer.
+        let new_position = self.free_position([140, 120], CASCADE_STEP as i32);
         {
             let mut note = note.borrow_mut();
             note.layout.open = true;
-            let [x, y] = *note.layout.position.get_or_insert_with(|| self.next_position());
+            let position = *note.layout.position.get_or_insert(new_position);
             let [width, height] = note.layout.size;
             window.window().set_size(LogicalSize::new(width, height));
-            window.window().set_position(LogicalPosition::new(x, y));
+            window.window().set_position(match position {
+                ScreenPosition::Physical([x, y]) => WindowPosition::Physical(slint::PhysicalPosition::new(x, y)),
+                ScreenPosition::Logical([x, y]) => WindowPosition::Logical(LogicalPosition::new(x, y)),
+            });
             note.attach_window(&window);
         }
         connect_window(&window, &Rc::downgrade(note));
@@ -93,11 +97,39 @@ impl App {
         self.protected_focus.set(Some((focused, since)));
     }
 
-    /// Place of a note that was never shown on this computer.
-    fn next_position(&self) -> [f32; 2] {
-        let index = self.cascade.get();
-        self.cascade.set((index + 1) % 8);
-        [140.0 + CASCADE_STEP * index as f32, 120.0 + CASCADE_STEP * index as f32]
+    /// `start`, or a place next to it if another note is exactly there (physical pixels).
+    fn free_position(&self, start: [i32; 2], step: i32) -> ScreenPosition {
+        let notes = self.notes.borrow();
+        let taken = notes.iter().filter_map(|note| note.try_borrow().ok()?.layout.position);
+        let taken: Vec<[i32; 2]> = taken
+            .map(|position| match position {
+                ScreenPosition::Physical(position) => position,
+                ScreenPosition::Logical(position) => position.map(|v| v as i32),
+            })
+            .collect();
+        ScreenPosition::Physical(placement::avoid(&taken, start, step))
+    }
+
+    /// Next to a note, and entirely on the same screen.
+    fn position_next_to(&self, near: &NoteWindow, size: [f32; 2]) -> Option<ScreenPosition> {
+        let scale = near.window().scale_factor();
+        let step = (CASCADE_STEP * scale) as i32;
+        let start = near.window().with_winit_window(|window| {
+            let position = window.outer_position().ok()?;
+            let next = [position.x + step, position.y + step];
+            let screen = window.current_monitor()?;
+            Some(platform::work_area(&screen).fit(next, size.map(|v| (v * scale) as i32)))
+        });
+        Some(self.free_position(start??, step))
+    }
+
+    /// The hidden notes stay hidden: the list shows them.
+    pub(super) fn raise_shown_notes(&self) {
+        let shown: Vec<SharedNote> =
+            self.notes.borrow().iter().filter(|note| note.borrow().is_shown()).cloned().collect();
+        for note in &shown {
+            self.show_note(note, Focus::Window);
+        }
     }
 
     pub(super) fn show_all_notes(&self) {
@@ -143,10 +175,11 @@ impl App {
         let mut content = NoteContent::default();
         let mut layout = WindowLayout::default();
         if let Some(near) = near {
+            let window = near.borrow().window();
+            layout.position = window.and_then(|window| self.position_next_to(&window, layout.size));
             let near = near.borrow();
             content.color = near.settings().color;
             content.follows_system = near.settings().follows_system;
-            layout.position = near.layout.position.map(|position| position.map(|v| v + CASCADE_STEP));
         }
         let note = self.add_new_note(content, layout);
         self.show_note(&note, Focus::Text);
@@ -262,7 +295,7 @@ fn connect_native_events(window: &NoteWindow, note: &Weak<RefCell<NoteView>>) {
             is_prepared.set(true);
             with_note(&target, |note| {
                 let border = colors::border_of(note.paper());
-                window.with_winit_window(|window| prepare_native_window(window, border, note.settings().pinned));
+                window.with_winit_window(|window| prepare_native_window(window, border, note));
             });
         }
         match event {
@@ -273,6 +306,13 @@ fn connect_native_events(window: &NoteWindow, note: &Weak<RefCell<NoteView>>) {
                 defer(move || {
                     with_note(&target, |note| note.size_changed());
                 });
+            }
+            // Pulling the folded corner resizes the note.
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. }
+                if this.upgrade().is_some_and(|window| window.get_is_over_corner()) =>
+            {
+                window.with_winit_window(|window| window.drag_resize_window(ResizeDirection::SouthEast));
+                return EventResult::PreventDefault;
             }
             WindowEvent::RedrawRequested => trace(format_args!("note {event:?}")),
             WindowEvent::Focused(is_focused) => {
@@ -295,8 +335,11 @@ fn connect_native_events(window: &NoteWindow, note: &Weak<RefCell<NoteView>>) {
                 });
             }
             WindowEvent::Moved(position) => {
-                let position = position.to_logical::<f32>(window.scale_factor() as f64);
-                with_note(&target, |note| note.moved([position.x, position.y]));
+                // Windows puts minimized windows very far away.
+                let is_minimized = window.with_winit_window(|window| window.is_minimized()).flatten() == Some(true);
+                if !is_minimized {
+                    with_note(&target, |note| note.moved([position.x, position.y]));
+                }
             }
             WindowEvent::Ime(ime) => {
                 // While the note is being renamed, what is typed goes to its name.
@@ -316,18 +359,18 @@ fn connect_native_events(window: &NoteWindow, note: &Weak<RefCell<NoteView>>) {
     });
 }
 
-fn prepare_native_window(window: &Window, border: colors::Rgb, is_pinned: bool) {
+fn prepare_native_window(window: &Window, border: colors::Rgb, note: &NoteView) {
     window.set_ime_allowed(true);
-    platform::style_note_window(window, border, is_pinned);
-    // A screen may have been unplugged: bring the note back on the main one.
-    let (Ok(position), Some(main_screen)) = (window.outer_position(), window.primary_monitor()) else { return };
-    let is_on_a_screen = window.available_monitors().any(|screen| {
-        let (left, top) = (screen.position().x, screen.position().y);
-        let (width, height) = (screen.size().width as i32, screen.size().height as i32);
-        (left..left + width).contains(&(position.x + 40)) && (top - 10..top + height - 20).contains(&position.y)
-    });
-    if !is_on_a_screen {
-        let corner = main_screen.position();
-        window.set_outer_position(PhysicalPosition::new(corner.x + 120, corner.y + 120));
+    platform::style_note_window(window, border, note.settings().pinned);
+    // Not `outer_position`: X11 gives a wrong one while the window manager is still placing the window.
+    let position = match note.layout.position {
+        Some(ScreenPosition::Physical(position)) => position,
+        Some(ScreenPosition::Logical(position)) => position.map(|v| (v as f64 * window.scale_factor()) as i32),
+        None => return,
+    };
+    let size = window.outer_size();
+    let place = placement::bring_back(position, [size.width as i32, size.height as i32], &placement::screens(window));
+    if place != position {
+        window.set_outer_position(PhysicalPosition::new(place[0], place[1]));
     }
 }

@@ -33,3 +33,11 @@ jobs:
         run: cargo test --locked --release
       - name: Build
         run: cargo build --locked --release
+      - name: Use the application on a virtual screen
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb openbox xdotool imagemagick libxkbcommon-x11-0
+          bench/linux.sh
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os == 'Linux'
+        with: { name: linux-screenshots, path: bench-out, if-no-files-found: ignore }

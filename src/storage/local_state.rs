@@ -1,13 +1,23 @@
 //! What stays on this computer and is never shared: the chosen notes folder, the place of each note on the screen,
 //! and the last version of each note known to be shared with the other computers (used to merge).
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Place of a note on the screens of this computer (logical pixels).
+/// Position of a window on the screens.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ScreenPosition {
+    Physical([i32; 2]),
+    /// Written by the first versions. It depends on the scale of a screen, and cannot tell which one: a note went to
+    /// another place when two screens had different scales.
+    Logical([f32; 2]),
+}
+
+/// Place of a note on the screens of this computer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindowLayout {
-    pub position: Option<[f32; 2]>,
+    pub position: Option<ScreenPosition>,
+    /// In logical pixels.
     pub size: [f32; 2],
     /// Shown on the desktop, or only listed in the "All notes" window.
     pub open: bool,
@@ -37,9 +47,11 @@ pub fn notes_folder() -> PathBuf {
     chosen_folder().unwrap_or_else(default_folder)
 }
 
-/// The user chose this folder: it must not be created again if it disappears, for example with its drive.
-pub fn is_chosen(folder: &Path) -> bool {
-    chosen_folder().is_some_and(|chosen| chosen == folder)
+/// Stick-It never showed a note on this computer. Otherwise a missing notes folder disappeared, for example with its
+/// drive, and an empty one must not take its place.
+pub fn is_first_start() -> bool {
+    let has_layouts = |folder: std::fs::DirEntry| folder.path().join("layouts.txt").is_file();
+    chosen_folder().is_none() && !std::fs::read_dir(state_folder()).into_iter().flatten().flatten().any(has_layouts)
 }
 
 fn chosen_folder() -> Option<PathBuf> {
@@ -65,6 +77,16 @@ fn settings_folder() -> PathBuf {
 
 // --- State of one notes folder on this computer ---
 
+fn state_folder() -> PathBuf {
+    let default = || dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("stick-it");
+    std::env::var_os("STICKIT_STATE_DIR").map_or_else(default, PathBuf::from)
+}
+
+/// Replaces the report of the previous crash.
+pub fn save_crash_report(report: &str) {
+    let _ = super::write_atomically(&state_folder().join("crash.txt"), report);
+}
+
 pub struct LocalState {
     folder: PathBuf,
 }
@@ -72,12 +94,8 @@ pub struct LocalState {
 impl LocalState {
     /// State kept for the notes stored in `notes_folder`.
     pub fn for_folder(notes_folder: &Path) -> Self {
-        let root = match std::env::var_os("STICKIT_STATE_DIR") {
-            Some(folder) => PathBuf::from(folder),
-            None => dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("stick-it"),
-        };
         let path = std::fs::canonicalize(notes_folder).unwrap_or_else(|_| notes_folder.to_path_buf());
-        LocalState { folder: root.join(format!("{:016x}", super::stable_hash(&path.to_string_lossy()))) }
+        LocalState { folder: state_folder().join(format!("{:016x}", super::stable_hash(&path.to_string_lossy()))) }
     }
 
     #[cfg(test)]
@@ -110,20 +128,42 @@ impl LocalState {
         let _ = super::write_atomically(&self.shared_version_path(id), file);
     }
 
+    /// Deletes what is kept for notes that no longer exist: a deleted note must not leave a copy here for ever.
+    pub fn forget_other_notes(&self, ids: &HashSet<&str>) {
+        // An empty folder may only be unavailable for a moment.
+        if ids.is_empty() {
+            return;
+        }
+        super::remove_leftovers(&self.folder);
+        super::remove_leftovers(&self.folder.join("shared"));
+        for entry in std::fs::read_dir(self.folder.join("shared")).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            if name.to_str().and_then(|name| name.strip_suffix(".md")).is_some_and(|id| !ids.contains(id)) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+
     fn shared_version_path(&self, id: &str) -> PathBuf {
         self.folder.join("shared").join(format!("{id}.md"))
     }
 }
 
-/// `x,y width,height open id`, the position being `-` when unknown. The id comes last: it may contain spaces.
+/// `@x,y width,height open id`, the position being `-` when unknown, and without `@` when it is in logical pixels. The id
+/// comes last: it may contain spaces.
 fn format_layout(id: &str, layout: &WindowLayout) -> String {
-    let position = layout.position.map_or("-".to_string(), |[x, y]| format!("{x:.0},{y:.0}"));
+    let position = match layout.position {
+        None => "-".to_string(),
+        Some(ScreenPosition::Physical([x, y])) => format!("@{x},{y}"),
+        Some(ScreenPosition::Logical([x, y])) => format!("{x:.0},{y:.0}"),
+    };
     let [width, height] = layout.size;
     format!("{position} {width:.0},{height:.0} {} {id}", if layout.open { "open" } else { "hidden" })
 }
 
 fn parse_layout(line: &str) -> Option<(String, WindowLayout)> {
-    let mut parts = line.splitn(4, ' ');
+    let is_physical = line.starts_with('@');
+    let mut parts = line.trim_start_matches('@').splitn(4, ' ');
     let mut pair = || {
         let (a, b) = parts.next()?.split_once(',').unwrap_or(("nan", "nan"));
         Some([a.parse::<f32>().ok()?, b.parse::<f32>().ok()?])
@@ -134,7 +174,10 @@ fn parse_layout(line: &str) -> Option<(String, WindowLayout)> {
     let id = parts.next().filter(|id| !id.is_empty())?;
     let is_finite = |pair: [f32; 2]| pair.iter().all(|v| v.is_finite());
     let layout = WindowLayout {
-        position: is_finite(position).then_some(position),
+        position: is_finite(position).then_some(match is_physical {
+            true => ScreenPosition::Physical(position.map(|v| v.clamp(-1e5, 1e5) as i32)),
+            false => ScreenPosition::Logical(position.map(|v| v.clamp(-1e5, 1e5))),
+        }),
         size: if is_finite(size) { WindowLayout::clamp_size(size) } else { WindowLayout::default().size },
         open,
     };
@@ -148,7 +191,8 @@ mod tests {
     #[test]
     fn layout_roundtrip() {
         for layout in [
-            WindowLayout { position: Some([-1200.0, 40.0]), size: [300.0, 200.0], open: true },
+            WindowLayout { position: Some(ScreenPosition::Physical([-1200, 40])), size: [300.0, 200.0], open: true },
+            WindowLayout { position: Some(ScreenPosition::Logical([12.0, 40.0])), size: [300.0, 200.0], open: true },
             WindowLayout { position: None, size: [310.0, 220.0], open: false },
         ] {
             let line = format_layout("a note 😀", &layout);

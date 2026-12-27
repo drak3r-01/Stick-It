@@ -46,7 +46,7 @@ pub fn draw_line(
 
     // Rows out of the picture, when only a part of a huge line is drawn.
     let picture_height = canvas.height as f32;
-    let is_visible = |row: u16| {
+    let is_visible = |row: u32| {
         let row = line.rows[row as usize];
         y + row.top < picture_height + row.height && y + row.top + 2.0 * row.height > 0.0
     };

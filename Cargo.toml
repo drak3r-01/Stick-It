@@ -13,17 +13,21 @@ png = { version = "0.17", default-features = false }
 # Already used by ab_glyph. Reads the OpenType kerning (GPOS table) of the embedded fonts.
 ttf-parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout"] }
 unicode-segmentation = "1"
-slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030", "unstable-fontique-012", "accessibility"] }
+slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030", "unstable-fontique-012", "accessibility", "system-tray"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Already used by winit. Notices changes in the notes folder (inotify).
 rustix = { version = "1", features = ["fs"] }
+# Already used by the screen reader support. Asks the desktop if it has a notification area.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+# Already used by the standard library. Notices the end of the session.
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-slint = { version = "1.19.1", default-features = false, features = ["system-tray"] }
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",

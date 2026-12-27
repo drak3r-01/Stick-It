@@ -5,17 +5,20 @@
 //! - `layout`: positions of the glyphs of a line, wrapping, caret.
 //! - `canvas`: drawing of shapes and glyphs on a picture.
 //! - `paint`: drawing of a line already laid out.
+//! - `miniature`: pictures of the notes in the list.
 //!
 //! Each line is laid out once, then drawn into its own picture: the note view keeps both until the line changes.
 mod canvas;
 mod emoji;
 mod fonts;
 mod layout;
+mod miniature;
 mod paint;
 
 pub use canvas::{Canvas, Paint, Rect};
 pub use fonts::{Fonts, register_interface_fonts};
 pub use layout::{LINE_HEIGHT, LineLayout, layout_line};
+pub use miniature::{draw_miniature, draw_title};
 pub use paint::{LineSelection, draw_line};
 
 use crate::colors::{self, Rgb};

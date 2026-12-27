@@ -1,6 +1,6 @@
 // Window of a note. It has no frame: Windows 11 rounds its corners and draws its shadow. The text is drawn by the
 // text engine, one picture per line; this file places these pictures and everything around them.
-import { ActiveFormats, Command, FormatButtons, Icon, IconButton, Tooltip, TooltipLayer } from "controls.slint";
+import { ActiveFormats, Command, Fold, FormatButtons, Icon, IconButton, TaskProgress, Tooltip, TooltipLayer } from "controls.slint";
 import { Icons, Theme } from "theme.slint";
 
 // Drawn line of text, or its visible part, placed below the header.
@@ -49,6 +49,8 @@ export component NoteWindow inherits Window {
     in property <bool> save-failed;
     in property <bool> can-undo;
     in property <bool> can-redo;
+    in property <int> tasks-done;
+    in property <int> task-count;
 
     // ---------- Text (positions are relative to the area below the header) ----------
     in property <[LinePicture]> lines;
@@ -78,6 +80,7 @@ export component NoteWindow inherits Window {
     // ---------- Window ----------
     out property <bool> is-desktop-dark: Theme.is-dark;
     out property <bool> is-renaming;
+    out property <bool> is-over-corner: corner-touch.has-hover;
     out property <float> pixels-per-point: 1px / 1phx;
 
     // `kind`: 0 pressed, 1 moved, 2 released.
@@ -235,6 +238,18 @@ export component NoteWindow inherits Window {
             scroll-to(position) => { text-focus.focus(); root.scroll-to(position); }
         }
 
+        // ---------- Folded corner: resizes the window ----------
+        Fold {
+            x: root.width - self.width;
+            y: root.height - self.height;
+            paper: root.paper;
+            is-dark-paper: root.is-dark-paper;
+            size: corner-touch.has-hover ? 24px : 17px;
+            animate size { duration: 130ms; easing: ease-out; }
+            // The application handles the click: the system does the resizing, and never tells the end of it.
+            corner-touch := TouchArea { mouse-cursor: nwse-resize; }
+        }
+
         // ---------- Header: moves the window, buttons appear under the pointer ----------
         Rectangle {
             x: 0;
@@ -245,6 +260,8 @@ export component NoteWindow inherits Window {
             WindowMoveArea {
                 header-touch := TouchArea { double-clicked => { root.start-renaming(); } }
             }
+            // The strip of glue behind the sheet makes it slightly darker.
+            Rectangle { background: @linear-gradient(180deg, root.is-dark-paper ? root.paper.brighter(0.28) : root.paper.darker(0.055) 0%, root.paper 100%); }
             // Only when the text is scrolled below the header.
             Rectangle {
                 y: parent.height - 1px;
@@ -277,6 +294,14 @@ export component NoteWindow inherits Window {
                     animate color { duration: 140ms; easing: ease-out; }
                 }
                 if root.is-renaming: Rectangle { horizontal-stretch: 1; }
+                if root.task-count > 0 && !root.shows-buttons && !root.is-renaming: TaskProgress {
+                    horizontal-stretch: 0;
+                    done: root.tasks-done;
+                    total: root.task-count;
+                    ink: root.ink;
+                    accent: root.accent;
+                    on-accent: root.is-dark-paper ? #1d1d1f : #ffffff;
+                }
             }
             Rectangle {
                 x: 8px;

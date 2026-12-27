@@ -1,7 +1,7 @@
 //! A note as stored in its file: a small `key: value` header between two `---` lines, then markdown text.
 use crate::colors::{self, Rgb};
 use crate::editor::markdown;
-use crate::storage::WindowLayout;
+use crate::storage::{ScreenPosition, WindowLayout};
 
 pub const DEFAULT_FONT_SIZE: f32 = 16.0;
 const MAX_TITLE_CHARS: usize = 60;
@@ -57,7 +57,9 @@ impl NoteContent {
 
     /// A title typed by the user, on a single line and of reasonable length.
     pub fn clean_title(typed: &str) -> String {
-        typed.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_TITLE_CHARS).collect()
+        let title: String =
+            typed.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_TITLE_CHARS).collect();
+        title.trim_end().to_string()
     }
 
     /// The whole file.
@@ -85,7 +87,8 @@ impl NoteContent {
         let (mut position, mut size, mut open) = (None, None, None);
         let mut has_stickit_header = false;
         let mut in_foreign_entry = false;
-        for line in header.lines() {
+        // Not `lines`, which forgets an empty line at the end.
+        for line in header.split('\n').filter(|_| !header.is_empty()) {
             let (key, value) = line.split_once(':').map_or(("", ""), |(key, value)| (key, value.trim()));
             let known = match key {
                 "title" => {
@@ -140,7 +143,7 @@ impl NoteContent {
             }
         }
         let layout = (position.is_some() || size.is_some() || open.is_some()).then(|| WindowLayout {
-            position,
+            position: position.map(ScreenPosition::Logical),
             size: size.unwrap_or(WindowLayout::default().size),
             open: open.unwrap_or(true),
         });
@@ -152,17 +155,23 @@ impl NoteContent {
         if !self.title.is_empty() {
             return self.title.clone();
         }
-        let first = visible_lines(&self.text).next();
+        let first = self.text.lines().find_map(visible_text);
         first.map_or("Empty note".into(), |line| line.chars().take(MAX_TITLE_CHARS).collect())
     }
 
-    /// The first few lines after the title.
+    /// The first few lines after the title, in markdown.
     pub fn preview(&self) -> String {
-        let skip = usize::from(self.title.is_empty());
-        let lines: Vec<String> =
-            visible_lines(&self.text).skip(skip).take(4).map(|line| line.chars().take(120).collect()).collect();
-        lines.join("\n")
+        let mut lines = self.text.lines().filter(|line| !line.trim().is_empty());
+        if self.title.is_empty() {
+            lines.find(|line| visible_text(line).is_some());
+        }
+        lines.take(6).map(beginning).collect::<Vec<_>>().join("\n")
     }
+}
+
+/// A list only shows the beginning of a line: do not parse megabytes of pasted text.
+fn beginning(line: &str) -> &str {
+    line.char_indices().nth(300).map_or(line, |(end, _)| &line[..end])
 }
 
 /// Splits `---\nheader\n---\ntext`. A text that merely starts with a horizontal rule has no header.
@@ -187,18 +196,17 @@ fn parse_pair(value: &str) -> Option<[f32; 2]> {
     pair.iter().all(|v| v.is_finite()).then_some(pair)
 }
 
-/// Lines of text as displayed, without markdown markers; empty lines, code fences and rules are skipped.
-fn visible_lines(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.lines().filter(|line| !line.trim_start().starts_with("```")).filter_map(|line| {
-        // A list only shows the beginning of a line: do not parse megabytes of pasted text.
-        let end = line.char_indices().nth(400).map_or(line.len(), |(i, _)| i);
-        let line = &line[..end];
-        let parsed = markdown::parse_line(line, None, markdown::Reveal::default());
-        let visible: String =
-            parsed.spans.iter().filter(|span| !span.style.hidden).map(|span| &line[span.start..span.end]).collect();
-        let visible = visible.trim();
-        (!visible.is_empty()).then(|| visible.to_string())
-    })
+/// Text of a line without its markdown markers, unless nothing is left: empty line, code fence, rule.
+fn visible_text(line: &str) -> Option<String> {
+    let line = beginning(line);
+    if line.trim_start().starts_with("```") {
+        return None;
+    }
+    let parsed = markdown::parse_line(line, None, markdown::Reveal::default());
+    let visible: String =
+        parsed.spans.iter().filter(|span| !span.style.hidden).map(|span| &line[span.start..span.end]).collect();
+    let visible = visible.trim();
+    (!visible.is_empty()).then(|| visible.to_string())
 }
 
 #[cfg(test)]
@@ -228,7 +236,10 @@ mod tests {
     fn layout_of_version_1_0_is_read() {
         let parsed = NoteContent::parse("---\ncolor: #123456\npos: 10,20\nsize: 300,200\nopen: false\n---\nhi");
         let layout = parsed.layout.unwrap();
-        assert_eq!((layout.position, layout.size, layout.open), (Some([10.0, 20.0]), [300.0, 200.0], false));
+        assert_eq!(
+            (layout.position, layout.size, layout.open),
+            (Some(ScreenPosition::Logical([10.0, 20.0])), [300.0, 200.0], false)
+        );
         assert!(!parsed.content.serialize().contains("pos:"));
     }
 
@@ -237,7 +248,10 @@ mod tests {
         let parsed = NoteContent::parse("---\ncolor: x\nsize: 1e30,NaN\npos: inf,5\nfont: NaN\n---\nt");
         assert_eq!((parsed.layout.is_none(), parsed.content.font_size), (true, DEFAULT_FONT_SIZE));
         let layout = NoteContent::parse("---\nsize: 99999,1\npos: -1e9,20\n---\nt").layout.unwrap();
-        assert_eq!((layout.size, layout.position), ([8000.0, 140.0], Some([-100_000.0, 20.0])));
+        assert_eq!(
+            (layout.size, layout.position),
+            ([8000.0, 140.0], Some(ScreenPosition::Logical([-100_000.0, 20.0])))
+        );
     }
 
     #[test]
@@ -280,9 +294,12 @@ mod tests {
             text: "# Groceries\n\n- [ ] **Fresh** bread\n[site](https://a.org)".into(),
             ..Default::default()
         };
-        assert_eq!((note.display_title().as_str(), note.preview().as_str()), ("Groceries", "Fresh bread\nsite"));
+        assert_eq!(
+            (note.display_title().as_str(), note.preview().as_str()),
+            ("Groceries", "- [ ] **Fresh** bread\n[site](https://a.org)")
+        );
         note.title = NoteContent::clean_title("  My\tname \n ");
-        assert_eq!((note.display_title().as_str(), note.preview().starts_with("Groceries")), ("My name", true));
+        assert_eq!((note.display_title().as_str(), note.preview().starts_with("# Groceries")), ("My name", true));
         assert_eq!(NoteContent::default().display_title(), "Empty note");
     }
 }

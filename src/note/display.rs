@@ -62,7 +62,9 @@ pub struct Display {
     pub hotspot_targets: Vec<HotspotTarget>,
     laid_out: Vec<DisplayedLine>,
     code_blocks: Vec<Option<markdown::CodeLine>>,
-    /// Revision of the text for which `code_blocks` was computed.
+    /// How many tasks are done, and how many there are.
+    tasks: (usize, usize),
+    /// Revision of the text for which `code_blocks` and `tasks` were computed.
     code_blocks_revision: Option<u64>,
     /// A key stroke only draws its line again, and scrolling none.
     pictures: HashMap<PictureKey, Image>,
@@ -87,6 +89,7 @@ impl Display {
             hotspot_targets: vec![],
             laid_out: vec![],
             code_blocks: vec![],
+            tasks: (0, 0),
             code_blocks_revision: None,
             pictures: HashMap::new(),
             shown: vec![],
@@ -136,6 +139,7 @@ impl Display {
     fn update_code_blocks(&mut self, document: &Document) {
         if self.code_blocks_revision != Some(document.revision()) {
             self.code_blocks = markdown::code_blocks(document.lines());
+            self.tasks = markdown::count_tasks(document.lines().iter().map(String::as_str));
             self.code_blocks_revision = Some(document.revision());
         }
     }
@@ -360,6 +364,8 @@ impl NoteView {
         window.set_has_caret(self.is_active && !has_selection);
         window.set_is_active(self.is_active);
         window.set_is_empty(self.document.is_empty());
+        window.set_tasks_done(display.tasks.0 as i32);
+        window.set_task_count(display.tasks.1 as i32);
         window.set_font_size(display.theme.font_size / scale);
         window.set_visible_fraction((display.height / display.total_height.max(1.0)).min(1.0));
         window.set_scroll_position(if display.max_scroll() > 0.0 { scroll / display.max_scroll() } else { 0.0 });

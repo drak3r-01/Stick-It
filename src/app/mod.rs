@@ -3,10 +3,12 @@
 //! - `note_windows`: opens, hides and creates the windows of the notes.
 //! - `context_menu`: the menu of a note.
 //! - `notes_list`: the window that lists the notes, and the trash.
+//! - `placement`: positions on the screens.
 //! - `sync`: changes made to the files by other computers or programs.
 mod context_menu;
 mod note_windows;
 mod notes_list;
+mod placement;
 mod sync;
 
 use crate::note::{NoteView, Request, SharedNote, clipboard, with_note};
@@ -16,10 +18,11 @@ use crate::storage::local_state::{self, LocalState};
 use crate::storage::store::NoteStore;
 use crate::storage::{NoteContent, WindowLayout};
 use crate::text::Fonts;
-use crate::{ListWindow, NoteCard, NoteWindow, links};
+use crate::{ListWindow, MessageWindow, NoteCard, NoteWindow, diagnostics, links};
 use context_menu::ContextMenu;
 use note_windows::Focus;
 use notes_list::TrashedNote;
+pub use placement::Area;
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use std::cell::{Cell, Ref, RefCell};
 use std::collections::HashMap;
@@ -48,16 +51,16 @@ pub struct App {
     cards: Rc<VecModel<NoteCard>>,
     menu: ContextMenu,
     last_trashed: RefCell<Option<TrashedNote>>,
-    /// Number of notes placed one below the other because they had no position.
-    cascade: Cell<u32>,
     /// The note that must keep the focus while others appear by themselves, and since when.
     protected_focus: Cell<Option<(slint::Weak<NoteWindow>, Instant)>>,
     /// The user was already told that some notes cannot be saved, and wants to quit anyway.
     quits_without_saving: Cell<bool>,
+    /// Created the first time it is needed.
+    message_window: RefCell<Option<MessageWindow>>,
     message_timer: Timer,
     layout_timer: Timer,
-    #[cfg(windows)]
-    tray_icon: crate::TrayIcon,
+    /// `None` when the desktop has no notification area.
+    tray_icon: Option<crate::TrayIcon>,
 }
 
 thread_local! {
@@ -92,13 +95,27 @@ pub fn run() -> Result<(), slint::PlatformError> {
     platform::prepare_environment();
     let wake_up = || {
         let _ = slint::invoke_from_event_loop(|| {
-            app().show_all_notes();
+            app().raise_shown_notes();
             app().show_list();
         });
     };
+    // First, because it must come before any other thread.
+    platform::watch_session_end(|| {
+        // Windows calls this from the thread of the application, and stops the process as soon as it returns. Linux
+        // calls it from another thread.
+        if APP.with_borrow(Option::is_some) {
+            app().save_everything();
+        } else {
+            let _ = slint::invoke_from_event_loop(|| {
+                app().save_everything();
+                let _ = slint::quit_event_loop();
+            });
+        }
+    });
     if !platform::claim_single_instance(wake_up) {
         return Ok(());
     }
+    diagnostics::report_crashes();
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("software".into())
@@ -146,7 +163,7 @@ impl App {
     fn start() -> Result<Rc<App>, slint::PlatformError> {
         let path = local_state::notes_folder();
         let is_missing = !path.is_dir();
-        let is_first_start = is_missing && !local_state::is_chosen(&path);
+        let is_first_start = is_missing && local_state::is_first_start();
         let mut folder = Folder::new(path.clone(), LocalState::for_folder(&path));
         let (files, skipped) = folder.load();
         let notes = notes_from_files(files, &folder.local().load_layouts());
@@ -157,7 +174,7 @@ impl App {
         let list = ListWindow::new()?;
         let cards = Rc::new(VecModel::default());
         list.set_notes(ModelRc::from(cards.clone()));
-        list.set_can_pick_folder(platform::HAS_FOLDER_PICKER);
+        list.set_can_pick_folder(platform::has_folder_picker());
         list.set_is_folder_missing(is_missing && !is_first_start);
         let app = Rc::new(App {
             notes: RefCell::new(notes),
@@ -168,13 +185,13 @@ impl App {
             cards,
             menu: ContextMenu::new()?,
             last_trashed: RefCell::new(None),
-            cascade: Cell::new(0),
             protected_focus: Cell::new(None),
             quits_without_saving: Cell::new(false),
+            message_window: RefCell::new(None),
             message_timer: Timer::default(),
             layout_timer: Timer::default(),
-            #[cfg(windows)]
-            tray_icon: create_tray_icon()?,
+            // An application without its icon is better than none.
+            tray_icon: platform::has_tray_icon().then(create_tray_icon).and_then(Result::ok),
         });
         if is_first_start {
             let content = NoteContent { text: WELCOME.into(), ..NoteContent::default() };
@@ -191,8 +208,10 @@ impl App {
         for note in &shown {
             self.show_note(note, Focus::Window);
         }
+        let is_in_background =
+            self.tray_icon.is_some() && std::env::args_os().any(|option| option == platform::BACKGROUND_OPTION);
         // `STICKIT_SHOW_LIST`: for screenshots.
-        if shown.is_empty() || std::env::var_os("STICKIT_SHOW_LIST").is_some() {
+        if (shown.is_empty() && !is_in_background) || std::env::var_os("STICKIT_SHOW_LIST").is_some() {
             self.show_list();
         }
         self.merge_conflict_copies();
@@ -223,13 +242,24 @@ impl App {
 
     fn save_everything(&self) {
         let store = self.store();
+        // The end of the session may come while a note is in use.
         for note in self.notes.borrow().iter() {
-            let mut note = note.borrow_mut();
+            let Ok(mut note) = note.try_borrow_mut() else { continue };
             if note.has_unsaved_changes() {
                 note.save(&store);
             }
         }
         self.save_layouts();
+        store.finish_saves();
+    }
+
+    /// Last chance before the process stops because of a bug. Some notes may be in use: the others are saved.
+    pub fn rescue_notes() {
+        let Ok(Some(app)) = APP.try_with(|app| app.try_borrow().ok()?.clone()) else { return };
+        let (Ok(store), Ok(notes)) = (app.store.try_borrow(), app.notes.try_borrow()) else { return };
+        for note in notes.iter().filter_map(|note| note.try_borrow().ok()).filter(|note| note.has_unsaved_changes()) {
+            store.save(&note.id, note.content().serialize(), note.file_version);
+        }
         store.finish_saves();
     }
 
@@ -250,8 +280,10 @@ impl App {
 
     /// Without an icon in the notification area, nothing could bring the application back.
     fn quit_if_nothing_is_shown(&self) {
-        let has_window = self.list.window().is_visible() || self.notes.borrow().iter().any(|n| n.borrow().is_shown());
-        if !platform::HAS_TRAY_ICON && !has_window {
+        let has_window = self.list.window().is_visible()
+            || self.is_message_window_visible()
+            || self.notes.borrow().iter().any(|n| n.borrow().is_shown());
+        if self.tray_icon.is_none() && !has_window {
             self.quit();
         }
     }
@@ -283,6 +315,10 @@ fn handle_request(note: &Weak<RefCell<NoteView>>, request: Request) {
         Request::Hide => app.hide_note(&note),
         Request::Trash => app.trash_note(&note),
         Request::ShowList => app.show_list(),
+        Request::SearchNotes => {
+            app.show_list();
+            app.list.invoke_focus_search();
+        }
         Request::OpenLink(link) => {
             if let Some(address) = links::safe_address(&link) {
                 platform::open(&address);
@@ -296,16 +332,18 @@ fn handle_request(note: &Weak<RefCell<NoteView>>, request: Request) {
     }
 }
 
-#[cfg(windows)]
 fn create_tray_icon() -> Result<crate::TrayIcon, slint::PlatformError> {
     let icon = crate::TrayIcon::new()?;
+    icon.set_icon_size(platform::tray_icon_size());
     icon.set_starts_with_session(platform::starts_with_session());
     icon.on_new_note(|| app().create_note(None));
     icon.on_show_all_notes(|| app().show_all_notes());
     icon.on_show_list(|| app().show_list());
     icon.on_toggle_starts_with_session(|| {
         platform::set_starts_with_session(!platform::starts_with_session());
-        app().tray_icon.set_starts_with_session(platform::starts_with_session());
+        if let Some(icon) = &app().tray_icon {
+            icon.set_starts_with_session(platform::starts_with_session());
+        }
     });
     icon.on_quit(|| app().quit());
     Ok(icon)
