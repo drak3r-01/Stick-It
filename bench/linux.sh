@@ -42,6 +42,8 @@ export STICKIT_DIR=$work/notes STICKIT_STATE_DIR=$work/state XDG_RUNTIME_DIR=$wo
 start
 shot 1-start
 check "the four notes are shown" is_open 4
+places=$(for id in $(xdotool search --onlyvisible --name '^Stick-It$'); do xdotool getwindowgeometry --shell "$id"; done | sed -n 's/^[XY]=//p' | paste -d, - - | sort)
+check "at their places" [ "$(xargs <<<"$places")" = "40,40 400,400 400,80 740,120" ]
 sleep 8 # the caret of the active note stops blinking
 before=$(cpu)
 sleep 3

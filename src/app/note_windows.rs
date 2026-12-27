@@ -286,7 +286,7 @@ fn connect_native_events(window: &NoteWindow, note: &Weak<RefCell<NoteView>>) {
             is_prepared.set(true);
             with_note(&target, |note| {
                 let border = colors::border_of(note.paper());
-                window.with_winit_window(|window| prepare_native_window(window, border, note.settings().pinned));
+                window.with_winit_window(|window| prepare_native_window(window, border, note));
             });
         }
         match event {
@@ -350,11 +350,16 @@ fn connect_native_events(window: &NoteWindow, note: &Weak<RefCell<NoteView>>) {
     });
 }
 
-fn prepare_native_window(window: &Window, border: colors::Rgb, is_pinned: bool) {
+fn prepare_native_window(window: &Window, border: colors::Rgb, note: &NoteView) {
     window.set_ime_allowed(true);
-    platform::style_note_window(window, border, is_pinned);
-    let Ok(position) = window.outer_position() else { return };
-    let (position, size) = ([position.x, position.y], window.outer_size());
+    platform::style_note_window(window, border, note.settings().pinned);
+    // Not `outer_position`: X11 gives a wrong one while the window manager is still placing the window.
+    let position = match note.layout.position {
+        Some(ScreenPosition::Physical(position)) => position,
+        Some(ScreenPosition::Logical(position)) => position.map(|v| (v as f64 * window.scale_factor()) as i32),
+        None => return,
+    };
+    let size = window.outer_size();
     let place = placement::bring_back(position, [size.width as i32, size.height as i32], &placement::screens(window));
     if place != position {
         window.set_outer_position(PhysicalPosition::new(place[0], place[1]));
