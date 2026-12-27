@@ -23,7 +23,7 @@ export component TrayIcon inherits SystemTrayIcon {
         MenuItem { title: "Show all notes"; activated => { root.show-all-notes(); } }
         MenuItem { title: "Notes list…"; activated => { root.show-list(); } }
         MenuSeparator { }
-        MenuItem { title: root.starts-with-session ? "✓ Start with Windows" : "Start with Windows"; activated => { root.toggle-starts-with-session(); } }
+        MenuItem { title: "Start automatically"; checkable: true; checked: root.starts-with-session; activated => { root.toggle-starts-with-session(); } }
         MenuItem { title: "Quit Stick-It"; activated => { root.quit(); } }
     }
 }

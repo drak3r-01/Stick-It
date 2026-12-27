@@ -60,8 +60,13 @@ pub fn watch_folder(folder: &Path, mut on_change: impl FnMut() -> bool) {
     }
 }
 
+/// Calls `on_picked` if the user chooses a folder.
+pub fn pick_folder(start: &Path, on_picked: impl FnOnce(PathBuf) + Send + 'static) {
+    show_folder_picker(start).map(on_picked);
+}
+
 /// Native folder picker.
-pub fn pick_folder(start: &Path) -> Option<PathBuf> {
+fn show_folder_picker(start: &Path) -> Option<PathBuf> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -89,8 +94,15 @@ pub fn open(target: &str) {
 const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 const RUN_VALUE: PCWSTR = w!("Stick-It");
 
+/// False when the program was moved since: the option then has to be chosen again to work.
 pub fn starts_with_session() -> bool {
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE, RRF_RT_REG_SZ, None, None, None).is_ok() }
+    let mut value = [0u16; 1024];
+    let mut size = size_of_val(&value) as u32;
+    let (data, length) = (Some(value.as_mut_ptr().cast()), Some(&mut size as *mut u32));
+    let result = unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE, RRF_RT_REG_SZ, None, data, length) };
+    let command = String::from_utf16_lossy(&value[..(size as usize / 2).min(value.len())]);
+    let program = std::env::current_exe().map(|program| format!("\"{}\"", program.display())).unwrap_or_default();
+    result.is_ok() && command.to_lowercase().starts_with(&program.to_lowercase())
 }
 
 pub fn set_starts_with_session(enabled: bool) {
@@ -101,7 +113,8 @@ pub fn set_starts_with_session(enabled: bool) {
         }
         let Ok(program) = std::env::current_exe() else { return };
         // Quoted: the path may contain spaces.
-        let command: Vec<u16> = format!("\"{}\"", program.display()).encode_utf16().chain([0]).collect();
+        let command = format!("\"{}\" {}", program.display(), crate::platform::BACKGROUND_OPTION);
+        let command: Vec<u16> = command.encode_utf16().chain([0]).collect();
         let bytes = (command.len() * 2) as u32;
         let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE, REG_SZ.0, Some(command.as_ptr().cast()), bytes);
     }

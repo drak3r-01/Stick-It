@@ -19,11 +19,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GW_HWNDNEXT, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow, GetTopWindow, GetWindow, GetWindowLongPtrW,
     GetWindowRect, HWND_BOTTOM, HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, SET_WINDOW_POS_FLAGS,
     SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow, WINDOWPOS,
-    WINEVENT_OUTOFCONTEXT, WM_WINDOWPOSCHANGING, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    WINEVENT_OUTOFCONTEXT, WM_ENDSESSION, WM_QUERYENDSESSION, WM_WINDOWPOSCHANGING, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{BOOL, w};
 
 const KEEP_RANK_SUBCLASS_ID: usize = 1;
+const SESSION_END_SUBCLASS_ID: usize = 4;
 /// Duration of the animation of a window being minimized (about 250 ms on Windows 10 and 11).
 const MINIMIZE_ANIMATION: Duration = Duration::from_millis(300);
 const ONLY_CHANGE_RANK: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(SWP_NOMOVE.0 | SWP_NOSIZE.0 | SWP_NOACTIVATE.0);
@@ -105,6 +106,28 @@ pub fn notes_owner() -> isize {
         }
         owner.get()
     })
+}
+
+/// Calls `on_end` when Windows shuts down, restarts or signs out: the process is stopped right after.
+pub fn watch_session_end(on_end: impl Fn() + Send + 'static) {
+    thread_local! { static ON_END: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) }; }
+    unsafe extern "system" fn on_message(
+        window: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        if message == WM_QUERYENDSESSION || (message == WM_ENDSESSION && wparam.0 != 0) {
+            ON_END.with_borrow(|on_end| on_end.as_ref().map(|on_end| on_end()));
+        }
+        unsafe { DefSubclassProc(window, message, wparam, lparam) }
+    }
+    ON_END.set(Some(Box::new(on_end)));
+    unsafe {
+        let _ = SetWindowSubclass(HWND(notes_owner() as *mut _), Some(on_message), SESSION_END_SUBCLASS_ID, 0);
+    }
 }
 
 pub fn add_note(window: HWND) {

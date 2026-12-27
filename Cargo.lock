@@ -4145,6 +4145,7 @@ dependencies = [
  "ab_glyph",
  "arboard",
  "dirs",
+ "libc",
  "png 0.17.16",
  "rustix 1.1.6",
  "slint",
@@ -4153,6 +4154,7 @@ dependencies = [
  "unicode-segmentation",
  "windows",
  "winresource",
+ "zbus",
 ]
 
 [[package]]

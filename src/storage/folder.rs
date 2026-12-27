@@ -3,8 +3,8 @@
 //! `Folder` remembers the content of every file as this computer last read or wrote it. A file whose content differs
 //! was changed by someone else: it is never overwritten blindly, but reported as an `Event` so that both versions can
 //! be merged.
-use super::local_state::LocalState;
-use super::write_atomically;
+use super::local_state::{self, LocalState};
+use super::{remove_leftovers, write_atomically};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
@@ -93,6 +93,11 @@ impl Folder {
         &self.local
     }
 
+    /// Is this note in the folder, as far as this computer knows?
+    pub fn is_known(&self, id: &str) -> bool {
+        self.known.contains_key(id)
+    }
+
     fn file_path(&self, id: &str) -> PathBuf {
         self.path.join(format!("{id}.md"))
     }
@@ -104,8 +109,11 @@ impl Folder {
     /// Reads every note, sorted by id. The second value is the number of files skipped (too big or not text).
     pub fn load(&mut self) -> (Vec<LoadedFile>, usize) {
         self.adopt_old_trash();
+        remove_leftovers(&self.path);
         let (mut loaded, mut skipped) = (vec![], 0);
-        for (id, stamp) in self.list_files().unwrap_or_default() {
+        let files = self.list_files().unwrap_or_default();
+        self.local.forget_other_notes(&files.iter().map(|(id, _)| id.as_str()).collect());
+        for (id, stamp) in files {
             match self.read(&id, stamp) {
                 Some(content) => {
                     loaded.push(LoadedFile { id: id.clone(), file: content.clone(), version: 0 });
@@ -148,6 +156,27 @@ impl Folder {
     /// Writes a note. `version` is the version of the file that `file` takes into account: when someone else changed
     /// the file since, nothing is written and the change is returned, to be merged first.
     pub fn save(&mut self, id: &str, file: &str, version: u32) -> Option<Event> {
+        let failed = |error: &str| Some(Event::SaveFailed { id: id.to_string(), error: error.to_string() });
+        if !self.path.is_dir() && local_state::is_chosen(&self.path) {
+            // Unplugged drive, folder moved by its cloud service… A new folder at the same place would hide the notes.
+            return failed("the notes folder cannot be found");
+        }
+        if !self.known.contains_key(id)
+            && let Some(stamp) = self.stamp_on_disk(id)
+        {
+            // The file came back after its deletion, for example because the other computer still edits the note.
+            let Some(content) = self.read(id, stamp) else {
+                return failed("another file has the same name and cannot be read");
+            };
+            let base = self.local.shared_version(id).unwrap_or_default();
+            let is_same = content == file;
+            let known = KnownFile { content: content.clone(), stamp, version: version + 1, missing_since: None };
+            self.known.insert(id.to_string(), known);
+            if !is_same {
+                return Some(Event::Changed { id: id.to_string(), base, file: content, version: version + 1 });
+            }
+            self.known.get_mut(id)?.version = version;
+        }
         if let Some(known) = self.known.get(id) {
             if known.version != version {
                 return None; // the change was reported already, and the merged note will be saved again
@@ -158,8 +187,7 @@ impl Folder {
                     return Some(event);
                 }
                 if self.known[id].stamp != stamp {
-                    let error = "the file was changed by another program and cannot be read".to_string();
-                    return Some(Event::SaveFailed { id: id.to_string(), error });
+                    return failed("the file was changed by another program and cannot be read");
                 }
             }
             if on_disk.is_some() && self.known[id].content == file {
@@ -170,7 +198,7 @@ impl Folder {
             }
         }
         if let Err(error) = write_atomically(&self.file_path(id), file) {
-            return Some(Event::SaveFailed { id: id.to_string(), error: error.to_string() });
+            return failed(&error.to_string());
         }
         let stamp = self.stamp_on_disk(id).unwrap_or((None, 0));
         self.known.insert(id.to_string(), KnownFile { content: file.to_string(), stamp, version, missing_since: None });
@@ -197,6 +225,10 @@ impl Folder {
     pub fn scan(&mut self) -> (Vec<Event>, bool) {
         // Folder unavailable (unplugged drive, cloud service stopped): this does not mean the notes were deleted.
         let Ok(files) = self.list_files() else { return (vec![], false) };
+        // Everything disappears at once: an empty mount point, or a cloud service that signs out. The notes stay open.
+        if files.is_empty() && self.known.len() > 1 {
+            return (vec![], false);
+        }
         let mut events = vec![];
         for (id, stamp) in &files {
             let Some(known) = self.known.get_mut(id) else {
@@ -262,6 +294,20 @@ impl Folder {
             let _ = file.set_modified(SystemTime::now());
         }
         Ok(trashed_id)
+    }
+
+    /// Deletes for good the notes of the trash: exactly the ones that `list_trash` shows. Whatever else the folder
+    /// contains stays.
+    pub fn empty_trash(&mut self) -> io::Result<()> {
+        self.list_trash().iter().try_for_each(|note| fs::remove_file(self.trash_path(&note.id)))
+    }
+
+    /// Removes a file just written by `save`, when the notes cannot move to this folder after all.
+    pub fn take_back(&mut self, id: &str) {
+        let is_unchanged = self.known.get(id).is_some_and(|known| self.stamp_on_disk(id) == Some(known.stamp));
+        if is_unchanged && fs::remove_file(self.file_path(id)).is_ok() {
+            self.known.remove(id);
+        }
     }
 
     /// Takes a note out of the trash and returns its content.
@@ -479,6 +525,62 @@ mod tests {
         assert!(restored.id != "a" && restored.file == "first");
         assert_eq!(fs::read_to_string(home.file_path("a")).unwrap(), "second");
         assert!(home.list_trash().is_empty());
+    }
+
+    #[test]
+    fn emptying_the_trash_only_deletes_its_notes() {
+        let shared = TestFolder::new("empty-trash");
+        let mut home = shared.computer("home");
+        for id in ["a", "b"] {
+            home.save(id, "text", 0);
+        }
+        home.trash("a").unwrap();
+        fs::create_dir_all(shared.0.join("notes/.trash/folder.md")).unwrap();
+        shared.write(".trash/photo.jpg", "not a note");
+        home.empty_trash().unwrap();
+        assert!(home.list_trash().is_empty());
+        assert!(shared.0.join("notes/.trash/photo.jpg").exists() && shared.0.join("notes/.trash/folder.md").exists());
+        assert_eq!(fs::read_to_string(home.file_path("b")).unwrap(), "text");
+    }
+
+    #[test]
+    fn a_file_that_comes_back_is_not_overwritten() {
+        let shared = TestFolder::new("back");
+        let mut home = shared.computer("home");
+        home.save("a", "one", 0);
+        home.known.remove("a"); // its deletion was reported
+        shared.write("a.md", "from the other computer");
+        let changed = home.save("a", "mine", 0);
+        assert!(matches!(changed, Some(Event::Changed { version: 1, .. })), "{changed:?}");
+        assert_eq!(fs::read_to_string(home.file_path("a")).unwrap(), "from the other computer");
+        assert_eq!(home.save("a", "both", 1), None);
+        assert_eq!(fs::read_to_string(home.file_path("a")).unwrap(), "both");
+    }
+
+    #[test]
+    fn an_emptied_folder_does_not_close_the_notes() {
+        let shared = TestFolder::new("emptied");
+        let mut home = shared.computer("home");
+        home.save("a", "one", 0);
+        home.save("b", "two", 0);
+        for id in ["a", "b"] {
+            fs::remove_file(home.file_path(id)).unwrap();
+        }
+        assert_eq!(home.scan(), (vec![], false));
+        assert!(home.known["a"].missing_since.is_none());
+    }
+
+    #[test]
+    fn deleted_notes_are_forgotten_by_the_local_state() {
+        let shared = TestFolder::new("forgotten");
+        let mut home = shared.computer("home");
+        for id in ["a", "b"] {
+            home.save(id, "one", 0);
+            home.save(id, "two", 0);
+        }
+        home.trash("a").unwrap();
+        let home = shared.computer("home");
+        assert!(!home.local().has_shared_version("a") && home.local().has_shared_version("b"));
     }
 
     #[test]

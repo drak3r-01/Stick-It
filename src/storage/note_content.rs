@@ -1,7 +1,7 @@
 //! A note as stored in its file: a small `key: value` header between two `---` lines, then markdown text.
 use crate::colors::{self, Rgb};
 use crate::editor::markdown;
-use crate::storage::WindowLayout;
+use crate::storage::{ScreenPosition, WindowLayout};
 
 pub const DEFAULT_FONT_SIZE: f32 = 16.0;
 const MAX_TITLE_CHARS: usize = 60;
@@ -140,7 +140,7 @@ impl NoteContent {
             }
         }
         let layout = (position.is_some() || size.is_some() || open.is_some()).then(|| WindowLayout {
-            position,
+            position: position.map(ScreenPosition::Logical),
             size: size.unwrap_or(WindowLayout::default().size),
             open: open.unwrap_or(true),
         });
@@ -228,7 +228,7 @@ mod tests {
     fn layout_of_version_1_0_is_read() {
         let parsed = NoteContent::parse("---\ncolor: #123456\npos: 10,20\nsize: 300,200\nopen: false\n---\nhi");
         let layout = parsed.layout.unwrap();
-        assert_eq!((layout.position, layout.size, layout.open), (Some([10.0, 20.0]), [300.0, 200.0], false));
+        assert_eq!((layout.position, layout.size, layout.open), (Some(ScreenPosition::Logical([10.0, 20.0])), [300.0, 200.0], false));
         assert!(!parsed.content.serialize().contains("pos:"));
     }
 
@@ -237,7 +237,7 @@ mod tests {
         let parsed = NoteContent::parse("---\ncolor: x\nsize: 1e30,NaN\npos: inf,5\nfont: NaN\n---\nt");
         assert_eq!((parsed.layout.is_none(), parsed.content.font_size), (true, DEFAULT_FONT_SIZE));
         let layout = NoteContent::parse("---\nsize: 99999,1\npos: -1e9,20\n---\nt").layout.unwrap();
-        assert_eq!((layout.size, layout.position), ([8000.0, 140.0], Some([-100_000.0, 20.0])));
+        assert_eq!((layout.size, layout.position), ([8000.0, 140.0], Some(ScreenPosition::Logical([-100_000.0, 20.0]))));
     }
 
     #[test]

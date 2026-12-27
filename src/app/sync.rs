@@ -13,7 +13,9 @@ impl App {
             Event::Added { id, file, version } => self.add_received_note(LoadedFile { id, file, version }),
             Event::Changed { id, base, file, version } => match self.find_note(&id) {
                 Some(note) => self.receive_change(&note, &base, &file, version),
-                None => self.add_received_note(LoadedFile { id, file, version }),
+                // Unless it was just moved to the trash.
+                None if self.store().folder().is_known(&id) => self.add_received_note(LoadedFile { id, file, version }),
+                None => {}
             },
             Event::Removed { id } => self.receive_removal(&id),
             Event::ConflictCopy { id, copy_id, base, file } => {

@@ -164,9 +164,7 @@ impl App {
         if let Some(screen) = screen {
             let width = (menu.window.get_menu_width() * scale).round() as i32;
             let height = (menu.window.get_menu_height() * scale).round() as i32;
-            let (screen_left, screen_top) = (screen.position().x, screen.position().y);
-            left = left.min(screen_left + screen.size().width as i32 - width).max(screen_left);
-            top = top.min(screen_top + screen.size().height as i32 - height).max(screen_top);
+            [left, top] = platform::work_area(&screen).fit([left, top], [width, height]);
         }
         window.set_position(PhysicalPosition::new(left, top));
         // The menu closes when the user clicks elsewhere.

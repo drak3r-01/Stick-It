@@ -73,9 +73,9 @@ impl App {
         });
         list.on_pick_folder(|| {
             let current = app().store().folder().path().to_path_buf();
-            if let Some(folder) = platform::pick_folder(&current) {
-                app().move_to_folder(folder);
-            }
+            platform::pick_folder(&current, |folder| {
+                let _ = slint::invoke_from_event_loop(|| app().move_to_folder(folder));
+            });
         });
         list.on_desktop_theme_changed(|| {
             defer(|| {
@@ -224,18 +224,23 @@ impl App {
         let (existing, skipped) = target.load();
         let notes = self.notes.borrow().clone();
         // First copy everything, without touching the originals.
-        let mut new_ids = vec![];
+        let (mut new_ids, mut written) = (vec![], Vec::<String>::new());
         for note in &notes {
             let note = note.borrow();
             let file = note.content().serialize();
             let is_already_there = existing.iter().any(|other| other.id == note.id && other.file == file);
             let id = if is_already_there { note.id.clone() } else { target.free_id(&note.id) };
             if let Some(Event::SaveFailed { error, .. }) = target.save(&id, &file, 0) {
+                written.iter().for_each(|id| target.take_back(id));
                 return self.show_message(&format!("This folder cannot be used: {error}"));
+            }
+            if !is_already_there {
+                written.push(id.clone());
             }
             new_ids.push(id);
         }
         if let Err(error) = local_state::choose_folder(&path) {
+            written.iter().for_each(|id| target.take_back(id));
             return self.show_message(&format!("The new folder cannot be remembered: {error}"));
         }
         let others = existing.into_iter().filter(|file| !new_ids.contains(&file.id)).collect();
