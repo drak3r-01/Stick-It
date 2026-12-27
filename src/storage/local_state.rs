@@ -47,9 +47,11 @@ pub fn notes_folder() -> PathBuf {
     chosen_folder().unwrap_or_else(default_folder)
 }
 
-/// The user chose this folder: it must not be created again if it disappears, for example with its drive.
-pub fn is_chosen(folder: &Path) -> bool {
-    chosen_folder().is_some_and(|chosen| chosen == folder)
+/// Stick-It never showed a note on this computer. Otherwise a missing notes folder disappeared, for example with its
+/// drive, and an empty one must not take its place.
+pub fn is_first_start() -> bool {
+    let has_layouts = |folder: std::fs::DirEntry| folder.path().join("layouts.txt").is_file();
+    chosen_folder().is_none() && !std::fs::read_dir(state_folder()).into_iter().flatten().flatten().any(has_layouts)
 }
 
 fn chosen_folder() -> Option<PathBuf> {

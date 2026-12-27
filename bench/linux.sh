@@ -129,6 +129,21 @@ check "which stays hidden when Stick-It starts again" is_open 5
 check "and is kept" [ -f "$work/notes/b.md" ]
 stop TERM
 
+mv "$work/notes" "$work/away"
+start
+shot 6-folder-missing
+check "a missing folder is announced" is_open 1
+check "and no empty one takes its place" [ ! -e "$work/notes" ]
+mv "$work/away" "$work/notes"
+stop TERM
+
+mkdir "$work/new"
+export STICKIT_DIR=$work/new/notes STICKIT_STATE_DIR=$work/new/state
+start
+shot 7-welcome
+check "the very first start writes one welcome note" [ "$(ls "$work/new/notes" | wc -l)" -eq 1 ]
+stop TERM
+
 check "other files are untouched" [ "$(cat "$work/notes/other.txt")" = "not a note" ]
 check "nothing unexpected is written" [ -z "$(find "$work/notes" -type f ! -name '*.md' ! -name other.txt)" ]
 exit $((failures > 0))

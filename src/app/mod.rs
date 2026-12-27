@@ -163,7 +163,7 @@ impl App {
     fn start() -> Result<Rc<App>, slint::PlatformError> {
         let path = local_state::notes_folder();
         let is_missing = !path.is_dir();
-        let is_first_start = is_missing && !local_state::is_chosen(&path);
+        let is_first_start = is_missing && local_state::is_first_start();
         let mut folder = Folder::new(path.clone(), LocalState::for_folder(&path));
         let (files, skipped) = folder.load();
         let notes = notes_from_files(files, &folder.local().load_layouts());
