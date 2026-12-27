@@ -144,8 +144,7 @@ impl App {
     }
 
     fn style_list(&self) {
-        let background = self.list.get_background_color();
-        let background = [background.red(), background.green(), background.blue()];
+        let background = colors::from_slint(self.list.get_background_color());
         self.list.window().with_winit_window(|window| platform::style_list_window(window, background));
     }
 
@@ -173,11 +172,16 @@ impl App {
         let list = &self.list;
         let search = list.get_search_text().to_lowercase();
         let is_dark = list.get_is_desktop_dark();
+        let background = colors::from_slint(list.get_background_color());
+        let shows_trash = list.get_shows_trash();
         let card = |id: &str, content: &NoteContent, is_shown: bool| {
+            let is_faded = !is_shown && !shows_trash;
             let is_found = search.is_empty()
                 || content.title.to_lowercase().contains(&search)
                 || content.text.to_lowercase().contains(&search);
+            // Hidden notes are paler.
             let paper = content.paper(is_dark);
+            let paper = if is_faded { colors::blend(paper, background, 0.42) } else { paper };
             let (tasks_done, task_count) = markdown::count_tasks(content.text.lines());
             is_found.then(|| NoteCard {
                 id: id.into(),
@@ -193,7 +197,7 @@ impl App {
                 is_pinned: content.pinned,
             })
         };
-        let cards: Vec<NoteCard> = if list.get_shows_trash() {
+        let cards: Vec<NoteCard> = if shows_trash {
             let trashed = self.store().folder().list_trash();
             list.set_trash_count(trashed.len() as i32);
             trashed.iter().filter_map(|file| card(&file.id, &NoteContent::parse(&file.file).content, false)).collect()

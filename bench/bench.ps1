@@ -93,6 +93,29 @@ public class M { [DllImport("user32.dll")] public static extern void mouse_event
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+  // Rectangle of the topmost visible window of the process that has this class.
+  public static string RectByClass(int pid, string cls) {
+    string res = "";
+    EnumWindows((h, l) => {
+      int wp; GetWindowThreadProcessId(h, out wp);
+      var c = new System.Text.StringBuilder(64); GetClassName(h, c, 64);
+      if (res != "" || wp != pid || !IsWindowVisible(h) || c.ToString() != cls) return true;
+      R r; GetWindowRect(h, out r); res = r.L + "," + r.T + "," + r.Rt + "," + r.B;
+      return true;
+    }, IntPtr.Zero);
+    return res;
+  }
+  // What Windows sends when it shuts down, to the invisible owner of the notes.
+  public static bool EndSession(int pid) {
+    bool ok = false;
+    EnumWindows((h, l) => {
+      int wp; GetWindowThreadProcessId(h, out wp);
+      var c = new System.Text.StringBuilder(64); GetClassName(h, c, 64);
+      if (wp == pid && c.ToString().ToLower() == "static") { ok = SendMessage(h, 0x11, IntPtr.Zero, IntPtr.Zero) != IntPtr.Zero; SendMessage(h, 0x16, (IntPtr)1, IntPtr.Zero); }
+      return true;
+    }, IntPtr.Zero);
+    return ok;
+  }
   // Closes the visible dialog boxes (class #32770) and returns their titles.
   public static string CloseDialogs() {
     var r = new System.Text.StringBuilder();
@@ -387,6 +410,72 @@ if ($area.Count -eq 4) {
 Clean; Click 200 240; BurstStart 40 40 420 480 1200; Keys "^n"; Start-Sleep -Milliseconds 900; BurstSave "new-note"; Shot "12-new-note"; Keys "^w"
 $p.Refresh(); $r.working_set_after_mb = [math]::Round($p.WorkingSet64 / 1MB, 1); $r.peak_working_set_mb = [math]::Round($p.PeakWorkingSet64 / 1MB, 1)
 $r.second_instance_exited = (@(Get-Process stick-it -ErrorAction SilentlyContinue).Count -eq 1)
+
+# ---------- Mistakes and accidents ----------
+# The menu of a note at the bottom of the screen stays above the taskbar ("Night", 740,120).
+$work = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+Clean; Drag 790 138 790 ($work.Bottom - 60)
+Click 850 ($work.Bottom - 30); RightClick 850 ($work.Bottom - 20)
+$menu = [M]::RectByClass($p.Id, "StickIt.Popup") -split ","
+$r.menu_rectangle = $menu -join ","; $r.menu_above_taskbar = ($menu.Count -eq 4 -and [int]$menu[3] -le $work.Bottom -and [int]$menu[1] -ge 0)
+Shot "13a-menu-above-taskbar"
+# Its last item moves the note to the trash; the message that appears brings it back.
+Click ([int]$menu[0] + 80) ([int]$menu[3] - 24); Start-Sleep -Milliseconds 600; Shot "13b-moved-to-trash"
+$r.trashed = (Test-Path (Join-Path $dir ".trash\c.md")) -and -not (Test-Path (Join-Path $dir "c.md"))
+$message = [M]::RectByClass($p.Id, "StickIt.Popup") -split ","
+$r.message_rectangle = $message -join ","
+Click ([int]$message[2] - 30) ([int]$message[1] + 20); Start-Sleep 1; Shot "13c-undone"
+$r.trash_undone = Test-Path (Join-Path $dir "c.md")
+Drag 790 ($work.Bottom - 60) 790 138
+# The folded corner resizes the note ("Ideas", 400,80, 300 x 300).
+Clean; Click 550 95; $corner = [M]::TopAt(450, 95) -split ","
+Point ([int]$corner[2] - 11) ([int]$corner[3] - 11); Start-Sleep -Milliseconds 400; Shot "13d-corner"
+Drag ([int]$corner[2] - 11) ([int]$corner[3] - 11) ([int]$corner[2] + 29) ([int]$corner[3] + 29)
+$after = [M]::TopAt(450, 95) -split ","
+$r.corner_resizes = (([int]$after[2] - [int]$corner[2]) -ge 35 -and ([int]$after[3] - [int]$corner[3]) -ge 35)
+# Keyboard in the list, then the trash emptied for good, which asks first.
+Start-Process $Exe; Start-Sleep 2; Clean
+$area = [M]::MainClientArea($p.Id) -split ","
+if ($area.Count -eq 4) {
+  Keys "{DOWN}"; Keys "{RIGHT}"; Shot "14a-list-keyboard"
+  Click ([int]$area[0] + 405) ([int]$area[1] + 86); Start-Sleep 1
+  Click ([int]$area[2] - 50) ([int]$area[3] - 20); Shot "14b-empty-trash"
+  $r.trash_asks_first = @(Get-ChildItem (Join-Path $dir ".trash") -Filter *.md).Count -gt 0
+  $r.trash_before = @(Get-ChildItem (Join-Path $dir ".trash") -Filter *.md).Count
+  Click ([int]$area[2] - 100) ([int]$area[3] - 20); Start-Sleep 1; Shot "14c-trash-emptied"
+  $r.trash_after = @(Get-ChildItem (Join-Path $dir ".trash") -Filter *.md).Count
+  Click ([int]$area[0] + 340) ([int]$area[1] + 86); Start-Sleep -Milliseconds 500
+}
+# Dark theme.
+$themes = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+Set-ItemProperty $themes AppsUseLightTheme 0 -ErrorAction SilentlyContinue
+Start-Sleep 1
+if ($area.Count -eq 4) { Keys "%{F4}" }
+# Windows shuts down while something was just typed: it must be on the disk when the answer comes back.
+Clean; Click 200 240; Keys "{END} last words"
+$r.session_end_answered = [M]::EndSession($p.Id)
+$r.saved_at_session_end = [System.IO.File]::ReadAllText((Join-Path $dir "a.md")).Contains("last words")
+# The process is killed, and starts again in the dark theme: everything is where it was, and nothing else was written.
+$layouts = { (Get-ChildItem -Recurse -Filter layouts.txt $state | Get-Content | Sort-Object) -join "`n" }
+$before = & $layouts
+Stop-Process -Id $p.Id -Force; Start-Sleep 1
+$p = Start-Process $Exe -PassThru -RedirectStandardError "$Out\trace-restart.txt"; Start-Sleep 4
+Start-Process $Exe; Start-Sleep 2; Shot "15-dark-theme"; Keys "%{F4}"
+$r.positions_kept = ((& $layouts) -eq $before)
+$r.unexpected_files = @(Get-ChildItem -Recurse -Force -File $dir | Where-Object { $_.Extension -ne ".md" } | ForEach-Object Name) -join ","
+Set-ItemProperty $themes AppsUseLightTheme 1 -ErrorAction SilentlyContinue
+# Thousands of notes, and a very long one.
+Stop-Process -Id $p.Id -Force; Start-Sleep 1
+$many = Join-Path $env:RUNNER_TEMP "many"; New-Item -ItemType Directory -Force $many | Out-Null
+$filler = "Some words to fill the note with ordinary text. " * 20
+foreach ($i in 1..2000) { [System.IO.File]::WriteAllText("$many\note-$i.md", "---`ncolor: #BFE0FF`nopen: false`n---`n# Note $i`n`n- [x] one`n- [ ] two`n`n$filler") }
+[System.IO.File]::WriteAllText("$many\note-0.md", "---`ncolor: #C6EFC0`n---`n" + ("- [ ] a line with **bold** text`n" * 20000))
+$env:STICKIT_DIR = $many
+$p = Start-Process $Exe -PassThru -RedirectStandardError "$Out\trace-many.txt"; Start-Sleep 5
+Start-Process $Exe; Start-Sleep 3; Shot "16-many-notes"
+$p.Refresh(); $r.many_working_set_mb = [math]::Round($p.WorkingSet64 / 1MB, 1); $r.many_private_mb = [math]::Round($p.PrivateMemorySize64 / 1MB, 1)
+$r.many_cpu_ms = [math]::Round($p.TotalProcessorTime.TotalMilliseconds)
+$env:STICKIT_DIR = $dir
 
 # Same desktop test without watching the desktop: shows what Stick-It adds.
 Stop-Process -Id $p.Id -Force; Start-Sleep 2

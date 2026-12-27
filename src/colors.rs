@@ -51,8 +51,8 @@ pub fn border_of(paper: Rgb) -> Rgb {
     if is_dark(paper) { blend(paper, [255; 3], 0.12) } else { blend(paper, [0; 3], 0.14) }
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
-fn blend(from: Rgb, to: Rgb, amount: f32) -> Rgb {
+/// `from`, mixed with some of `to` (0 to 1).
+pub fn blend(from: Rgb, to: Rgb, amount: f32) -> Rgb {
     std::array::from_fn(|i| (from[i] as f32 + (to[i] as f32 - from[i] as f32) * amount).round() as u8)
 }
 

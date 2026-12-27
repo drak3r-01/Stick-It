@@ -242,8 +242,9 @@ impl App {
 
     fn save_everything(&self) {
         let store = self.store();
+        // The end of the session may come while a note is in use.
         for note in self.notes.borrow().iter() {
-            let mut note = note.borrow_mut();
+            let Ok(mut note) = note.try_borrow_mut() else { continue };
             if note.has_unsaved_changes() {
                 note.save(&store);
             }

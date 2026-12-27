@@ -49,7 +49,6 @@ component Card inherits Rectangle {
     drop-shadow-blur: root.is-hovered ? 12px : 5px;
     drop-shadow-color: Theme.shadow;
     drop-shadow-offset-y: root.is-hovered ? 4px : 1px;
-    opacity: root.is-faded && !root.is-hovered ? 0.62 : 1;
     accessible-role: list-item;
     accessible-label: root.note.title;
     accessible-action-default => { root.opened(); }
@@ -225,8 +224,8 @@ export component ListWindow inherits Window {
 
     // Card reached with the arrow keys, or -1.
     in-out property <int> current-card: -1;
-    changed search-text => { root.current-card = -1; root.is-emptying-trash = false; }
-    changed shows-trash => { root.current-card = -1; root.is-emptying-trash = false; }
+    changed search-text => { list.content-y = 0; root.current-card = -1; root.is-emptying-trash = false; }
+    changed shows-trash => { list.content-y = 0; root.current-card = -1; root.is-emptying-trash = false; }
     // Moves by some cards, and keeps the new one visible.
     function move-to(index: int) {
         root.current-card = clamp(index, 0, root.notes.length - 1);
