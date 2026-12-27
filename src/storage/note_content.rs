@@ -57,7 +57,9 @@ impl NoteContent {
 
     /// A title typed by the user, on a single line and of reasonable length.
     pub fn clean_title(typed: &str) -> String {
-        typed.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_TITLE_CHARS).collect()
+        let title: String =
+            typed.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_TITLE_CHARS).collect();
+        title.trim_end().to_string()
     }
 
     /// The whole file.
@@ -85,7 +87,8 @@ impl NoteContent {
         let (mut position, mut size, mut open) = (None, None, None);
         let mut has_stickit_header = false;
         let mut in_foreign_entry = false;
-        for line in header.lines() {
+        // Not `lines`, which forgets an empty line at the end.
+        for line in header.split('\n').filter(|_| !header.is_empty()) {
             let (key, value) = line.split_once(':').map_or(("", ""), |(key, value)| (key, value.trim()));
             let known = match key {
                 "title" => {

@@ -175,6 +175,12 @@ pub fn code_blocks<S: AsRef<str>>(lines: &[S]) -> Vec<Option<CodeLine>> {
     places
 }
 
+/// Is this line in a ``` block, or one of its ends? Lists and tasks do not exist there.
+pub fn is_code(lines: &[String], line: usize) -> bool {
+    let is_fence = |line: &String| line.trim_start().starts_with("```");
+    is_fence(&lines[line]) || lines[..line].iter().filter(|line| is_fence(line)).count() % 2 == 1
+}
+
 /// Tasks of a note: how many are done, and how many there are.
 pub fn count_tasks<'a>(lines: impl Iterator<Item = &'a str>) -> (usize, usize) {
     let (mut done, mut total, mut is_in_code) = (0, 0, false);

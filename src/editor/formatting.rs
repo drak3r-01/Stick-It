@@ -75,7 +75,7 @@ pub fn type_text(document: &mut Document, typed: &str) {
         let caret = document.caret();
         let before = &document.line(caret.line)[..caret.column];
         let typed_box = before.trim_start();
-        if matches!(typed_box, "[] " | "[ ] ") {
+        if matches!(typed_box, "[] " | "[ ] ") && !markdown::is_code(document.lines(), caret.line) {
             let box_start = Position::new(caret.line, caret.column - typed_box.len());
             document.replace(box_start, caret, "- [ ] ", EditKind::Other);
         }
@@ -87,6 +87,12 @@ pub fn insert_new_line(document: &mut Document) {
     document.group(|document| {
         document.insert("", EditKind::Other);
         let caret = document.caret();
+        if markdown::is_code(document.lines(), caret.line) {
+            let before = &document.line(caret.line)[..caret.column];
+            let indentation = &before[..before.len() - before.trim_start_matches([' ', '\t']).len()];
+            document.insert(&format!("\n{indentation}"), EditKind::Other);
+            return;
+        }
         match markdown::on_enter(document.line(caret.line), caret.column) {
             Some(EnterAction::Continue(marker)) => {
                 document.insert(&format!("\n{marker}"), EditKind::Other);
@@ -116,7 +122,7 @@ pub fn delete_backward(document: &mut Document) {
     let line = document.line(caret.line);
     let prefix = markdown::prefix(line);
     let is_removable = !matches!(prefix.kind, PrefixKind::None | PrefixKind::Heading(_));
-    if is_removable && caret.column == prefix.end {
+    if is_removable && caret.column == prefix.end && !markdown::is_code(document.lines(), caret.line) {
         let outdent = markdown::outdent_width(line);
         if outdent > 0 {
             document.replace_elsewhere(Position::new(caret.line, 0), Position::new(caret.line, outdent), "");
@@ -369,6 +375,11 @@ mod tests {
         check("- a\n- |", insert_new_line, "- a\n|");
         check("1. a|\n2. b\n3. c", insert_new_line, "1. a\n2. |\n3. b\n4. c");
         check("^some| text", insert_new_line, "\n| text");
+        // There are no lists in a code block.
+        check("```\n  - a|", insert_new_line, "```\n  - a\n  |");
+        check("```\n- |", insert_new_line, "```\n- \n|");
+        check("```\n- |a", delete_backward, "```\n-|a");
+        check("```\n```\n- a|", insert_new_line, "```\n```\n- a\n- |");
     }
 
     #[test]

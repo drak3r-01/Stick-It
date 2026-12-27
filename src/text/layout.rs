@@ -30,7 +30,7 @@ pub struct Row {
 pub struct CaretStop {
     pub byte: usize,
     pub x: f32,
-    row: u16,
+    row: u32,
     /// End of a wrapped row: same byte as the start of the next row, at another place on the screen.
     ends_row: bool,
 }
@@ -38,7 +38,7 @@ pub struct CaretStop {
 #[derive(Clone, Copy)]
 pub struct PlacedGlyph {
     pub x: f32,
-    pub row: u16,
+    pub row: u32,
     pub face: u8,
     pub id: u16,
     pub size: f32,
@@ -48,7 +48,7 @@ pub struct PlacedGlyph {
 #[derive(Clone, Copy)]
 pub struct PlacedEmoji {
     pub x: f32,
-    pub row: u16,
+    pub row: u32,
     pub font_size: f32,
     pub png: Png,
     pub opacity: f32,
@@ -67,7 +67,7 @@ pub enum RunKind {
 #[derive(Clone, Copy)]
 pub struct Run {
     pub kind: RunKind,
-    pub row: u16,
+    pub row: u32,
     pub start_x: f32,
     pub end_x: f32,
     pub font_size: f32,
@@ -368,7 +368,7 @@ impl LineLayout {
         max_x: f32,
     ) {
         self.row_starts.push(self.caret_stops.len() as u32);
-        let row = row_index as u16;
+        let row = row_index as u32;
         let mut x = self.rows[row_index].start_x;
         for item in items {
             // Spaces at the end of a row do not go beyond the edge.

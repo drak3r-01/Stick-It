@@ -603,4 +603,77 @@ mod tests {
         let (loaded, skipped) = folder.load();
         assert_eq!((loaded.len(), skipped), (1, 2));
     }
+
+    /// Two computers and another program do anything in the same folder. Nothing written by someone else may be
+    /// overwritten without having been read, and the files that are not notes may not be touched.
+    #[test]
+    fn random_actions_lose_nothing() {
+        use crate::random_tests::for_each_seed;
+        use std::collections::HashSet;
+        for_each_seed(60, |random| {
+            let shared = TestFolder::new(&format!("random-{}", random.below(usize::MAX)));
+            let others = ["photo.jpg", "notes.txt", "a.md.bak", "b", "sub/c.md", ".obsidian/app.json", ".trash/old.pdf"];
+            for name in others {
+                let path = shared.0.join("notes").join(name);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, name).unwrap();
+            }
+            let mut computers = [shared.computer("home"), shared.computer("work")];
+            let mut seen = [HashSet::new(), HashSet::new()];
+            let mut versions = [HashMap::new(), HashMap::new()];
+            for step in 0..60 {
+                let (who, id) = (random.below(2), ["a", "b", "c d", "é"][random.below(4)]);
+                let (computer, seen, versions) = (&mut computers[who], &mut seen[who], &mut versions[who]);
+                // Always another length: a file is recognized by its size and its date.
+                let text = "x".repeat(step + 1);
+                let path = shared.0.join("notes").join(format!("{id}.md"));
+                let before = fs::read_to_string(&path).ok();
+                let events = match random.below(10) {
+                    0..=3 => computer.save(id, &text, versions.get(id).copied().unwrap_or(0)).into_iter().collect(),
+                    4..=6 => computer.scan().0,
+                    7 => {
+                        let was_known = computer.is_known(id);
+                        assert_eq!(computer.trash(id).is_ok(), before.is_some());
+                        assert!(before.is_none() || !path.exists(), "{was_known}");
+                        vec![]
+                    }
+                    8 => {
+                        let trashed = computer.list_trash();
+                        if let Some(note) = trashed.get(random.below(trashed.len().max(1))) {
+                            let restored = computer.restore(&note.id).unwrap();
+                            assert_eq!(restored.file, note.file);
+                            seen.insert(restored.file);
+                        }
+                        vec![]
+                    }
+                    _ => {
+                        fs::write(&path, &text).unwrap(); // the other program
+                        continue;
+                    }
+                };
+                let after = fs::read_to_string(&path).ok();
+                if after.as_ref() == Some(&text) {
+                    assert!(before.is_none_or(|before| seen.contains(&before)), "{id} was overwritten");
+                    seen.insert(text);
+                }
+                for event in events {
+                    if let Event::Changed { id, file, version, .. } | Event::Added { id, file, version } = event {
+                        seen.insert(file);
+                        versions.insert(id, version);
+                    }
+                }
+            }
+            computers[0].empty_trash().unwrap();
+            assert!(computers[0].list_trash().is_empty());
+            for name in others {
+                assert_eq!(fs::read_to_string(shared.0.join("notes").join(name)).unwrap(), name);
+            }
+            let names = fs::read_dir(shared.0.join("notes")).unwrap().map(|entry| entry.unwrap().file_name());
+            let names: Vec<_> = names.map(|name| name.into_string().unwrap()).collect();
+            let is_expected = |name: &String| {
+                name.ends_with(".md") || name == ".trash" || others.iter().any(|other| other.split('/').next() == Some(name))
+            };
+            assert!(names.iter().all(is_expected), "{names:?}");
+        });
+    }
 }
