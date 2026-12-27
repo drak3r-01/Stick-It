@@ -66,6 +66,14 @@ start
 check "a killed process leaves nothing that prevents the next start" is_open 4
 layouts=$(sort "$work"/state/*/layouts.txt)
 
+# A right click low on "Emojis" (400, 400): the whole menu does not fit below.
+click 550 650 3
+sleep 0.5
+eval "$(xdotool getactivewindow getwindowgeometry --shell)"
+shot 2-menu-low
+check "the menu stays on the screen" [ $((Y + HEIGHT)) -le 950 -a "$HEIGHT" -gt 400 ]
+xdotool key Escape sleep 0.4
+
 # The ⋯ button, then the last item of the menu.
 click 972 138
 shot 2-menu
@@ -110,6 +118,15 @@ check "a folder that disappears closes no note" is_open 6
 mv "$work/away" "$work/notes"
 sleep 6
 check "what was typed meanwhile is saved when it is back" [ "$(grep -c 'xy\|yx' "$work/notes/b.md")" -eq 1 ]
+
+# The ✕ button of "Ideas".
+click 550 180
+click 683 98
+check "✕ hides a note" is_open 5
+timeout 5 "$exe"
+sleep 1
+check "which stays hidden when Stick-It starts again" is_open 5
+check "and is kept" [ -f "$work/notes/b.md" ]
 stop TERM
 
 check "other files are untouched" [ "$(cat "$work/notes/other.txt")" = "not a note" ]

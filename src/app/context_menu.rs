@@ -1,6 +1,6 @@
 //! Menu of a note: a single window, reused for all the notes.
 use super::note_windows::run_window_command;
-use super::{App, app, create_window, defer, run_on_note};
+use super::{App, Area, app, create_window, defer, run_on_note};
 use crate::colors::{self, Rgb};
 use crate::note::{NoteView, SharedNote, with_note};
 use crate::platform::{self, WindowKind};
@@ -28,10 +28,19 @@ enum Sections {
     NoteFromList,
 }
 
+/// Where the menu was asked, in physical pixels.
+#[derive(Clone, Copy)]
+struct Anchor {
+    position: [i32; 2],
+    screen: Option<Area>,
+    scale: f32,
+}
+
 pub(super) struct ContextMenu {
     window: MenuWindow,
     target: RefCell<Weak<RefCell<NoteView>>>,
     opened_at: Cell<(i32, i32)>,
+    anchor: Cell<Option<Anchor>>,
     closed: Cell<Option<Instant>>,
 }
 
@@ -63,7 +72,13 @@ impl ContextMenu {
                 app().set_color_from_menu(color);
             }
         });
-        Ok(ContextMenu { window, target: RefCell::default(), opened_at: Cell::new((0, 0)), closed: Cell::new(None) })
+        Ok(ContextMenu {
+            window,
+            target: RefCell::default(),
+            opened_at: Cell::default(),
+            anchor: Cell::default(),
+            closed: Cell::default(),
+        })
     }
 
     /// Is the menu open over this note?
@@ -100,10 +115,16 @@ impl ContextMenu {
         self.show_color(note.paper());
     }
 
-    /// The color picker and the sections do not have the same height.
+    /// The color picker and the sections do not have the same height, which Slint only knows once they are shown: the
+    /// menu is placed again each time, to stay entirely on its screen.
     fn fit_window(&self) {
-        let size = LogicalSize::new(self.window.get_menu_width(), self.window.get_menu_height());
-        self.window.window().set_size(size);
+        let (width, height) = (self.window.get_menu_width(), self.window.get_menu_height());
+        let window = self.window.window();
+        window.set_size(LogicalSize::new(width, height));
+        let Some(Anchor { position, screen, scale }) = self.anchor.get() else { return };
+        let size = [width, height].map(|v| (v * scale).round() as i32);
+        let [x, y] = screen.map_or(position, |screen| screen.fit(position, size));
+        window.set_position(PhysicalPosition::new(x, y));
     }
 
     fn hide(&self) {
@@ -154,20 +175,15 @@ impl App {
         menu.opened_at.set(place);
         *menu.target.borrow_mut() = Rc::downgrade(note);
         menu.show_state(&note.borrow(), sections);
-        menu.fit_window();
 
         let window = menu.window.window();
         let scale = parent.scale_factor();
         // Without the title bar and the borders of the list.
         let origin = parent.with_winit_window(|window| window.inner_position().ok()).flatten().unwrap_or_default();
-        let (mut left, mut top) = (origin.x + (x * scale) as i32, origin.y + (y * scale) as i32);
+        let position = [origin.x + (x * scale) as i32, origin.y + (y * scale) as i32];
         let screen = parent.with_winit_window(|window| window.current_monitor()).flatten();
-        if let Some(screen) = screen {
-            let width = (menu.window.get_menu_width() * scale).round() as i32;
-            let height = (menu.window.get_menu_height() * scale).round() as i32;
-            [left, top] = platform::work_area(&screen).fit([left, top], [width, height]);
-        }
-        window.set_position(PhysicalPosition::new(left, top));
+        menu.anchor.set(Some(Anchor { position, screen: screen.map(|screen| platform::work_area(&screen)), scale }));
+        menu.fit_window();
         // The menu closes when the user clicks elsewhere.
         let had_focus = Cell::new(false);
         window.on_winit_window_event(move |window, event| {
@@ -183,7 +199,7 @@ impl App {
         });
         let _ = menu.window.show();
         // Some Linux window managers choose the place of a new window themselves.
-        window.set_position(PhysicalPosition::new(left, top));
+        menu.fit_window();
         window.with_winit_window(|window| window.focus_window());
         menu.window.invoke_focus_menu();
     }

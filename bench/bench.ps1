@@ -452,7 +452,7 @@ Set-ItemProperty $themes AppsUseLightTheme 0 -ErrorAction SilentlyContinue
 Start-Sleep 1
 if ($area.Count -eq 4) { Keys "%{F4}" }
 # Windows shuts down while something was just typed: it must be on the disk when the answer comes back.
-Clean; Click 200 240; Keys "{END} last words"
+Clean; Click 100 105; Keys "{END} last words"
 $r.session_end_answered = [M]::EndSession($p.Id)
 $r.saved_at_session_end = [System.IO.File]::ReadAllText((Join-Path $dir "a.md")).Contains("last words")
 # The process is killed, and starts again in the dark theme: everything is where it was, and nothing else was written.

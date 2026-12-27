@@ -95,7 +95,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
     platform::prepare_environment();
     let wake_up = || {
         let _ = slint::invoke_from_event_loop(|| {
-            app().show_all_notes();
+            app().raise_shown_notes();
             app().show_list();
         });
     };

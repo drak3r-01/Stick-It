@@ -44,7 +44,7 @@ Desktop sticky notes for Windows and Linux, with live markdown. The interface is
 - **Notes window**: every note as a miniature, search, show or hide, rename, colors, and the trash with "Restore" and "Empty trash". It follows the light or dark theme, and works with the keyboard: arrows, Enter to open, F2 to rename, Delete.
 - **A note moved to the trash by mistake** comes back with "Undo", in the message that takes its place.
 - **Notification icon**: its menu creates a note, shows them all, opens the list and starts Stick-It with the session. On Linux it needs a desktop that shows such icons (KDE, XFCE, Cinnamon, MATE, Ubuntu; GNOME with the AppIndicator extension); without it, the application stops when its last window is closed.
-- **One instance**: starting Stick-It again shows the notes and the list.
+- **One instance**: starting Stick-It again brings the notes to the front and opens the list. Hidden notes stay hidden.
 
 ## Files
 Each note is a `.md` file with a small header (name, color, text size) in `Documents/Stick-It`, or in the folder chosen at the bottom of the notes window (on Linux, with `kdialog` or `zenity`). The environment variable `STICKIT_DIR` replaces it. A `.md` file dropped there becomes a note. Files are written atomically and in the background, so that typing never waits for the disk. Deleted notes go to the `.trash` subfolder until you empty the trash.

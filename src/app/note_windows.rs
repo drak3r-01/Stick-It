@@ -123,6 +123,15 @@ impl App {
         Some(self.free_position(start??, step))
     }
 
+    /// The hidden notes stay hidden: the list shows them.
+    pub(super) fn raise_shown_notes(&self) {
+        let shown: Vec<SharedNote> =
+            self.notes.borrow().iter().filter(|note| note.borrow().is_shown()).cloned().collect();
+        for note in &shown {
+            self.show_note(note, Focus::Window);
+        }
+    }
+
     pub(super) fn show_all_notes(&self) {
         let notes = self.notes.borrow().clone();
         for note in &notes {

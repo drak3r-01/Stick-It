@@ -11,6 +11,7 @@ use crate::storage::store::NoteStore;
 use crate::storage::{NoteContent, WindowLayout};
 use crate::text::{self, Theme};
 use crate::{CardPictures, MessageWindow, NoteCard, NoteWindow};
+use slint::winit_030::winit::{dpi, window::Window};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{ComponentHandle, Image, Model, PhysicalPosition, PhysicalSize, TimerMode};
 use std::cell::Cell;
@@ -45,6 +46,22 @@ impl Place {
         });
         place?
     }
+}
+
+/// Windows opens the list under the taskbar when the screen is small. Linux window managers place it well.
+fn keep_above_taskbar(window: &Window) {
+    let (Ok(position), Some(screen)) = (window.outer_position(), window.current_monitor()) else { return };
+    if !cfg!(windows) {
+        return;
+    }
+    let (area, outer, inner) = (platform::work_area(&screen), window.outer_size(), window.inner_size());
+    let frame = outer.height - inner.height;
+    let height = outer.height.min((area.bottom - area.top) as u32);
+    if height < outer.height {
+        let _ = window.request_inner_size(dpi::PhysicalSize::new(inner.width, height - frame));
+    }
+    let [x, y] = area.fit([position.x, position.y], [outer.width as i32, height as i32]);
+    window.set_outer_position(dpi::PhysicalPosition::new(x, y));
 }
 
 impl App {
@@ -138,6 +155,7 @@ impl App {
         list.window().on_winit_window_event(move |_, _| {
             if !is_styled.replace(true) {
                 app().style_list();
+                app().list.window().with_winit_window(keep_above_taskbar);
             }
             EventResult::Propagate
         });
