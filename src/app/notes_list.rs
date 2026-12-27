@@ -158,6 +158,7 @@ impl App {
             window.set_minimized(false);
             window.focus_window();
         });
+        self.list.invoke_focus_cards();
     }
 
     /// Shows the current notes, if the list is visible.

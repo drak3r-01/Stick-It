@@ -314,6 +314,10 @@ fn handle_request(note: &Weak<RefCell<NoteView>>, request: Request) {
         Request::Hide => app.hide_note(&note),
         Request::Trash => app.trash_note(&note),
         Request::ShowList => app.show_list(),
+        Request::SearchNotes => {
+            app.show_list();
+            app.list.invoke_focus_search();
+        }
         Request::OpenLink(link) => {
             if let Some(address) = links::safe_address(&link) {
                 platform::open(&address);

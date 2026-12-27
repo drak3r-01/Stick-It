@@ -74,6 +74,7 @@ fn shortcut(key: KeyPress) -> Option<Command> {
         ("7" | "&", true) => Command::Numbers,
         ("." | ">", true) => Command::Quote,
         ("n", _) => Command::NewNote,
+        ("f", _) => Command::SearchNotes,
         ("w", _) => Command::Hide,
         ("=" | "+", _) => Command::BiggerText,
         ("-" | "_", _) => Command::SmallerText,

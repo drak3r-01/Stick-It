@@ -14,12 +14,14 @@ component MenuItem inherits Rectangle {
     in property <string> shortcut;
     in property <bool> checked;
     in property <bool> is-dangerous;
+    // Reached with the arrow keys.
+    in property <bool> is-current;
     callback clicked;
     property <color> ink: root.is-dangerous ? Theme.danger : Theme.text;
 
     height: 32px;
     border-radius: 8px;
-    background: touch.pressed ? root.ink.with-alpha(0.16) : touch.has-hover ? root.ink.with-alpha(0.07) : transparent;
+    background: touch.pressed ? root.ink.with-alpha(0.16) : touch.has-hover || root.is-current ? root.ink.with-alpha(0.07) : transparent;
     accessible-role: button;
     accessible-label: root.text;
     accessible-checked: root.checked;
@@ -208,6 +210,14 @@ export component MenuWindow inherits Window {
 
     public function focus-menu() { menu-focus.focus(); }
 
+    // ---------- Keyboard ----------
+    // Item reached with the arrow keys, or -1: the commands of the menu, from top to bottom.
+    in-out property <int> current-item: -1;
+    property <[Command]> items: root.is-from-list ? [Command.rename, Command.toggle-pinned, Command.toggle-shown, Command.trash]
+        : [Command.rename, Command.toggle-pinned, Command.new-note, Command.show-list, Command.hide, Command.trash];
+    property <Command> current-command: root.items[root.current-item];
+    pure function is-current(command: Command) -> bool { root.current-item >= 0 && root.current-command == command }
+
     no-frame: true;
     always-on-top: true;
     title: "Stick-It";
@@ -219,6 +229,11 @@ export component MenuWindow inherits Window {
     menu-focus := FocusScope {
         key-pressed(event) => {
             if (event.text == Key.Escape) { root.dismissed(); return accept; }
+            if (root.has-note-section && !root.is-picking-color) {
+                if (event.text == Key.DownArrow) { root.current-item = root.current-item + 1 < root.items.length ? root.current-item + 1 : 0; return accept; }
+                if (event.text == Key.UpArrow) { root.current-item = root.current-item > 0 ? root.current-item - 1 : root.items.length - 1; return accept; }
+                if (event.text == Key.Return && root.current-item >= 0) { root.command(root.current-command); return accept; }
+            }
             reject
         }
         sections := VerticalLayout {
@@ -306,17 +321,17 @@ export component MenuWindow inherits Window {
                     }
                 }
                 Separator { }
-                MenuItem { icon: Icons.pencil; text: "Rename…"; shortcut: root.is-from-list ? "" : "F2"; clicked => { root.command(Command.rename); } }
-                MenuItem { icon: Icons.pin; text: "Keep on top"; checked: root.is-pinned; clicked => { root.command(Command.toggle-pinned); } }
-                if root.is-from-list: MenuItem { icon: root.is-shown ? Icons.eye-off : Icons.eye; text: root.is-shown ? "Hide" : "Show"; clicked => { root.command(Command.toggle-shown); } }
+                MenuItem { icon: Icons.pencil; text: "Rename…"; shortcut: root.is-from-list ? "" : "F2"; is-current: root.is-current(Command.rename); clicked => { root.command(Command.rename); } }
+                MenuItem { icon: Icons.pin; text: "Keep on top"; checked: root.is-pinned; is-current: root.is-current(Command.toggle-pinned); clicked => { root.command(Command.toggle-pinned); } }
+                if root.is-from-list: MenuItem { icon: root.is-shown ? Icons.eye-off : Icons.eye; text: root.is-shown ? "Hide" : "Show"; is-current: root.is-current(Command.toggle-shown); clicked => { root.command(Command.toggle-shown); } }
                 Separator { }
                 if !root.is-from-list: VerticalLayout {
-                    MenuItem { icon: Icons.plus; text: "New note"; shortcut: "Ctrl+N"; clicked => { root.command(Command.new-note); } }
-                    MenuItem { icon: Icons.grid; text: "Notes list…"; clicked => { root.command(Command.show-list); } }
-                    MenuItem { icon: Icons.eye-off; text: "Hide this note"; shortcut: "Ctrl+W"; clicked => { root.command(Command.hide); } }
+                    MenuItem { icon: Icons.plus; text: "New note"; shortcut: "Ctrl+N"; is-current: root.is-current(Command.new-note); clicked => { root.command(Command.new-note); } }
+                    MenuItem { icon: Icons.grid; text: "Notes list…"; is-current: root.is-current(Command.show-list); clicked => { root.command(Command.show-list); } }
+                    MenuItem { icon: Icons.eye-off; text: "Hide this note"; shortcut: "Ctrl+W"; is-current: root.is-current(Command.hide); clicked => { root.command(Command.hide); } }
                     Separator { }
                 }
-                MenuItem { icon: Icons.trash; text: "Move to trash"; is-dangerous: true; clicked => { root.command(Command.trash); } }
+                MenuItem { icon: Icons.trash; text: "Move to trash"; is-dangerous: true; is-current: root.is-current(Command.trash); clicked => { root.command(Command.trash); } }
             }
         }
         if root.is-picking-color: ColorPicker {

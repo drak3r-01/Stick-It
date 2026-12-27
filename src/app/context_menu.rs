@@ -96,6 +96,7 @@ impl ContextMenu {
         window.set_is_pinned(settings.pinned);
         window.set_is_shown(note.is_shown());
         window.set_is_picking_color(false);
+        window.set_current_item(-1);
         self.show_color(note.paper());
     }
 

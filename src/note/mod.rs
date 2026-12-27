@@ -45,6 +45,7 @@ pub enum Request {
     Hide,
     Trash,
     ShowList,
+    SearchNotes,
     OpenLink(String),
     /// The color, the name or another setting changed: the list must show it.
     UpdateList,
@@ -380,6 +381,7 @@ impl NoteView {
             }
             Command::NewNote => Request::NewNote,
             Command::ShowList => Request::ShowList,
+            Command::SearchNotes => Request::SearchNotes,
             Command::Hide => Request::Hide,
             Command::Trash => Request::Trash,
             Command::OpenFormatMenu => Request::OpenFormatMenu,
