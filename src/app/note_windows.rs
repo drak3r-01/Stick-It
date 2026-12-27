@@ -8,8 +8,8 @@ use crate::platform::{self, WindowKind};
 use crate::storage::{NoteContent, ScreenPosition, WindowLayout};
 use crate::{Command, NoteWindow};
 use slint::winit_030::winit::dpi::PhysicalPosition;
-use slint::winit_030::winit::event::{Ime, WindowEvent};
-use slint::winit_030::winit::window::Window;
+use slint::winit_030::winit::event::{ElementState, Ime, MouseButton, WindowEvent};
+use slint::winit_030::winit::window::{ResizeDirection, Window};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize, WindowPosition};
 use std::cell::{Cell, RefCell};
@@ -297,6 +297,13 @@ fn connect_native_events(window: &NoteWindow, note: &Weak<RefCell<NoteView>>) {
                 defer(move || {
                     with_note(&target, |note| note.size_changed());
                 });
+            }
+            // Pulling the folded corner resizes the note.
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. }
+                if this.upgrade().is_some_and(|window| window.get_is_over_corner()) =>
+            {
+                window.with_winit_window(|window| window.drag_resize_window(ResizeDirection::SouthEast));
+                return EventResult::PreventDefault;
             }
             WindowEvent::RedrawRequested => trace(format_args!("note {event:?}")),
             WindowEvent::Focused(is_focused) => {

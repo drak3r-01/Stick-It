@@ -175,6 +175,25 @@ pub fn code_blocks<S: AsRef<str>>(lines: &[S]) -> Vec<Option<CodeLine>> {
     places
 }
 
+/// Tasks of a note: how many are done, and how many there are.
+pub fn count_tasks<'a>(lines: impl Iterator<Item = &'a str>) -> (usize, usize) {
+    let (mut done, mut total, mut is_in_code) = (0, 0, false);
+    for line in lines {
+        // Most lines are ruled out by their first character.
+        match line.trim_start_matches([' ', '\t']).as_bytes().first() {
+            Some(b'`') if line.trim_start().starts_with("```") => is_in_code = !is_in_code,
+            Some(b'-' | b'*' | b'+') if !is_in_code => {
+                if let PrefixKind::Task { done: is_done } = prefix(line).kind {
+                    total += 1;
+                    done += usize::from(is_done);
+                }
+            }
+            _ => {}
+        }
+    }
+    (done, total)
+}
+
 // ---------- Whole line ----------
 
 pub fn parse_line(line: &str, code: Option<CodeLine>, reveal: Reveal) -> ParsedLine {

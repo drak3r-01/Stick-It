@@ -152,17 +152,23 @@ impl NoteContent {
         if !self.title.is_empty() {
             return self.title.clone();
         }
-        let first = visible_lines(&self.text).next();
+        let first = self.text.lines().find_map(visible_text);
         first.map_or("Empty note".into(), |line| line.chars().take(MAX_TITLE_CHARS).collect())
     }
 
-    /// The first few lines after the title.
+    /// The first few lines after the title, in markdown.
     pub fn preview(&self) -> String {
-        let skip = usize::from(self.title.is_empty());
-        let lines: Vec<String> =
-            visible_lines(&self.text).skip(skip).take(4).map(|line| line.chars().take(120).collect()).collect();
-        lines.join("\n")
+        let mut lines = self.text.lines().filter(|line| !line.trim().is_empty());
+        if self.title.is_empty() {
+            lines.find(|line| visible_text(line).is_some());
+        }
+        lines.take(6).map(beginning).collect::<Vec<_>>().join("\n")
     }
+}
+
+/// A list only shows the beginning of a line: do not parse megabytes of pasted text.
+fn beginning(line: &str) -> &str {
+    line.char_indices().nth(300).map_or(line, |(end, _)| &line[..end])
 }
 
 /// Splits `---\nheader\n---\ntext`. A text that merely starts with a horizontal rule has no header.
@@ -187,18 +193,17 @@ fn parse_pair(value: &str) -> Option<[f32; 2]> {
     pair.iter().all(|v| v.is_finite()).then_some(pair)
 }
 
-/// Lines of text as displayed, without markdown markers; empty lines, code fences and rules are skipped.
-fn visible_lines(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.lines().filter(|line| !line.trim_start().starts_with("```")).filter_map(|line| {
-        // A list only shows the beginning of a line: do not parse megabytes of pasted text.
-        let end = line.char_indices().nth(400).map_or(line.len(), |(i, _)| i);
-        let line = &line[..end];
-        let parsed = markdown::parse_line(line, None, markdown::Reveal::default());
-        let visible: String =
-            parsed.spans.iter().filter(|span| !span.style.hidden).map(|span| &line[span.start..span.end]).collect();
-        let visible = visible.trim();
-        (!visible.is_empty()).then(|| visible.to_string())
-    })
+/// Text of a line without its markdown markers, unless nothing is left: empty line, code fence, rule.
+fn visible_text(line: &str) -> Option<String> {
+    let line = beginning(line);
+    if line.trim_start().starts_with("```") {
+        return None;
+    }
+    let parsed = markdown::parse_line(line, None, markdown::Reveal::default());
+    let visible: String =
+        parsed.spans.iter().filter(|span| !span.style.hidden).map(|span| &line[span.start..span.end]).collect();
+    let visible = visible.trim();
+    (!visible.is_empty()).then(|| visible.to_string())
 }
 
 #[cfg(test)]
@@ -280,9 +285,9 @@ mod tests {
             text: "# Groceries\n\n- [ ] **Fresh** bread\n[site](https://a.org)".into(),
             ..Default::default()
         };
-        assert_eq!((note.display_title().as_str(), note.preview().as_str()), ("Groceries", "Fresh bread\nsite"));
+        assert_eq!((note.display_title().as_str(), note.preview().as_str()), ("Groceries", "- [ ] **Fresh** bread\n[site](https://a.org)"));
         note.title = NoteContent::clean_title("  My\tname \n ");
-        assert_eq!((note.display_title().as_str(), note.preview().starts_with("Groceries")), ("My name", true));
+        assert_eq!((note.display_title().as_str(), note.preview().starts_with("# Groceries")), ("My name", true));
         assert_eq!(NoteContent::default().display_title(), "Empty note");
     }
 }

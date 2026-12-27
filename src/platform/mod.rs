@@ -24,4 +24,6 @@ pub enum WindowKind {
     /// A note that appears while the user is busy elsewhere.
     QuietNote,
     Menu,
+    /// Never takes the focus.
+    Message,
 }

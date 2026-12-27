@@ -60,6 +60,10 @@ pub fn to_slint(c: Rgb) -> slint::Color {
     slint::Color::from_rgb_u8(c[0], c[1], c[2])
 }
 
+pub fn from_slint(c: slint::Color) -> Rgb {
+    [c.red(), c.green(), c.blue()]
+}
+
 /// Hue (degrees), saturation and value (0 to 1).
 pub fn to_hsv(c: Rgb) -> (f32, f32, f32) {
     let [r, g, b] = c.map(|channel| channel as f32 / 255.0);

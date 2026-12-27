@@ -53,7 +53,7 @@ impl ContextMenu {
         });
         // The picker stays open, to try several colors.
         window.on_custom_color_picked(|color| {
-            let color = [color.red(), color.green(), color.blue()];
+            let color = colors::from_slint(color);
             app().menu.window.set_hex_code(colors::to_hex(color).into());
             app().set_color_from_menu(color);
         });

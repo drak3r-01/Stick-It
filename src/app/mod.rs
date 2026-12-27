@@ -18,7 +18,7 @@ use crate::storage::local_state::{self, LocalState};
 use crate::storage::store::NoteStore;
 use crate::storage::{NoteContent, WindowLayout};
 use crate::text::Fonts;
-use crate::{ListWindow, NoteCard, NoteWindow, diagnostics, links};
+use crate::{ListWindow, MessageWindow, NoteCard, NoteWindow, diagnostics, links};
 use context_menu::ContextMenu;
 use note_windows::Focus;
 use notes_list::TrashedNote;
@@ -55,6 +55,8 @@ pub struct App {
     protected_focus: Cell<Option<(slint::Weak<NoteWindow>, Instant)>>,
     /// The user was already told that some notes cannot be saved, and wants to quit anyway.
     quits_without_saving: Cell<bool>,
+    /// Created the first time it is needed.
+    message_window: RefCell<Option<MessageWindow>>,
     message_timer: Timer,
     layout_timer: Timer,
     /// `None` when the desktop has no notification area.
@@ -185,6 +187,7 @@ impl App {
             last_trashed: RefCell::new(None),
             protected_focus: Cell::new(None),
             quits_without_saving: Cell::new(false),
+            message_window: RefCell::new(None),
             message_timer: Timer::default(),
             layout_timer: Timer::default(),
             // An application without its icon is better than none.
@@ -276,7 +279,9 @@ impl App {
 
     /// Without an icon in the notification area, nothing could bring the application back.
     fn quit_if_nothing_is_shown(&self) {
-        let has_window = self.list.window().is_visible() || self.notes.borrow().iter().any(|n| n.borrow().is_shown());
+        let has_window = self.list.window().is_visible()
+            || self.is_message_window_visible()
+            || self.notes.borrow().iter().any(|n| n.borrow().is_shown());
         if self.tray_icon.is_none() && !has_window {
             self.quit();
         }
@@ -324,6 +329,7 @@ fn handle_request(note: &Weak<RefCell<NoteView>>, request: Request) {
 
 fn create_tray_icon() -> Result<crate::TrayIcon, slint::PlatformError> {
     let icon = crate::TrayIcon::new()?;
+    icon.set_icon_size(platform::tray_icon_size());
     icon.set_starts_with_session(platform::starts_with_session());
     icon.on_new_note(|| app().create_note(None));
     icon.on_show_all_notes(|| app().show_all_notes());

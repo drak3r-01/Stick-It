@@ -32,6 +32,128 @@ export component Icon inherits Path {
     fill: transparent;
 }
 
+// ---------- Paper ----------
+
+// Corner of a sheet, folded over the next sheet of the pad.
+export component Fold inherits Rectangle {
+    in property <color> paper;
+    in property <bool> is-dark-paper;
+    // Radius of the corner of the parent.
+    in property <length> corner-radius;
+    in property <length> size: 16px;
+    // In the 16 units of the drawing.
+    property <float> radius: root.corner-radius / root.size * 16;
+    width: root.size;
+    height: root.size;
+    // The next sheet, in the shadow of the fold.
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M 0 16 L 16 0 L 16 \{16 - root.radius} A \{root.radius} \{root.radius} 0 0 1 \{16 - root.radius} 16 Z";
+        fill: @linear-gradient(135deg, root.paper.darker(root.is-dark-paper ? 0.7 : 0.34) 50%, root.paper.darker(root.is-dark-paper ? 0.35 : 0.1) 100%);
+    }
+    // The back of the sheet, and its shadow.
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M 0 16 L 0 6 Q 0 0 6 0 L 16 0";
+        stroke: #000000.with-alpha(root.is-dark-paper ? 0.4 : 0.13);
+        stroke-width: 2px;
+        fill: transparent;
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M 0 16 L 0 6 Q 0 0 6 0 L 16 0 Z";
+        fill: @linear-gradient(135deg, root.paper.mix(root.is-dark-paper ? #ffffff : #000000, root.is-dark-paper ? 0.86 : 0.93) 0%, root.paper.mix(#ffffff, root.is-dark-paper ? 0.72 : 0.4) 50%);
+    }
+}
+
+// The two notes of the logo.
+export component TwoNotes inherits Rectangle {
+    in property <length> size: 72px;
+    width: root.size;
+    height: root.size;
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.size * 0.76;
+        height: self.width;
+        border-radius: self.width * 0.217;
+        background: @linear-gradient(140deg, #b79bff 0%, #7c5ce6 110%);
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 10;
+        viewbox-y: 10;
+        viewbox-width: 242;
+        viewbox-height: 242;
+        fill: @linear-gradient(151deg, #ffc34f 0%, #ff9f12 100%);
+        commands: "M 84.9 63.3 L 194.1 49.9 A 38 38 0 0 1 236.5 83 L 245.2 154.4 C 246.2 162.4 244 168.7 239.6 174.3 L 195.2 231.1 C 190.9 236.7 185.3 240.4 177.3 241.3 L 107.9 249.9 A 38 38 0 0 1 65.5 216.8 L 51.9 105.6 A 38 38 0 0 1 84.9 63.3 Z";
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 10;
+        viewbox-y: 10;
+        viewbox-width: 242;
+        viewbox-height: 242;
+        fill: @linear-gradient(135deg, #fff8d6 0%, #ffe58f 60%, #ffd05a 100%);
+        commands: "M 177.3 241.3 C 185.3 240.4 190.9 236.7 195.2 231.1 L 239.6 174.3 C 244 168.7 246.2 162.4 245.2 154.4 C 243.9 159.6 240.3 163.1 232.3 164.1 L 204.5 167.5 A 28 28 0 0 0 180.2 198.7 L 183.6 226.5 C 184.5 234.4 182.1 238.8 177.3 241.3 Z";
+    }
+}
+
+// How many tasks of a note are done: a ring that fills up, then a check mark.
+export component TaskProgress inherits HorizontalLayout {
+    in property <int> done;
+    in property <int> total;
+    in property <color> ink;
+    in property <color> accent;
+    in property <color> on-accent;
+    property <angle> angle: root.done / max(1, root.total) * 359.9deg;
+    animate angle { duration: 260ms; easing: ease-out; }
+    spacing: 5px;
+    horizontal-stretch: 0;
+    accessible-role: text;
+    accessible-label: root.done + " of " + root.total + " tasks done";
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 14px;
+            height: 14px;
+            if root.done < root.total: Rectangle { border-radius: 7px; border-width: 2px; border-color: root.ink.with-alpha(0.18); }
+            if root.done > 0 && root.done < root.total: Path {
+                viewbox-width: 14;
+                viewbox-height: 14;
+                stroke: root.accent;
+                stroke-width: 2px;
+                stroke-line-cap: round;
+                MoveTo { x: 7; y: 1; }
+                ArcTo { radius-x: 6; radius-y: 6; sweep: true; large-arc: root.angle > 180deg; x: 7 + 6 * sin(root.angle); y: 7 - 6 * cos(root.angle); }
+            }
+            if root.done >= root.total: Rectangle {
+                border-radius: 7px;
+                background: root.accent;
+                Icon { size: 10px; commands: Icons.check; color: root.on-accent; stroke-width: 1.7px; }
+            }
+        }
+    }
+    Text {
+        text: root.done + "/" + root.total;
+        color: root.ink.with-alpha(0.6);
+        font-size: 11.5px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+}
+
 // ---------- Tooltips ----------
 
 // The tooltip of the control under the pointer. A single one per window, drawn over everything by `TooltipLayer`.
@@ -159,6 +281,45 @@ export component Button inherits Rectangle {
         Text { text: root.text; color: root.primary ? Theme.on-brand : Theme.text; font-size: 13px; font-weight: 600; vertical-alignment: center; }
     }
     touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Text that acts as a button.
+export component TextButton inherits Rectangle {
+    in property <string> text;
+    in property <color> ink: Theme.accent;
+    in property <color> hover: Theme.hover;
+    in property <length> font-size: 12px;
+    in property <string> description: root.text;
+    callback clicked;
+    width: label.preferred-width + 16px;
+    height: 26px;
+    border-radius: 7px;
+    background: touch.has-hover ? root.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.description;
+    accessible-action-default => { root.clicked(); }
+    label := Text { text: root.text; color: root.ink; font-size: root.font-size; font-weight: 600; }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+// A message, and what can be undone.
+export component MessageBar inherits Rectangle {
+    in property <string> text;
+    in property <bool> can-undo;
+    callback undo();
+    height: 40px;
+    preferred-width: content.preferred-width;
+    background: Theme.overlay;
+    content := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 7px;
+        Text { horizontal-stretch: 1; text: root.text; color: Theme.on-overlay; font-size: 12.5px; font-weight: 500; vertical-alignment: center; overflow: elide; }
+        // Always there, so that the width is known before the window is shown.
+        Rectangle {
+            width: root.can-undo ? button.width + 8px : 9px;
+            button := TextButton { x: 8px; y: 7px; visible: root.can-undo; text: "Undo"; font-size: 12.5px; ink: Theme.overlay-accent; hover: #ffffff1c; clicked => { root.undo(); } }
+        }
+    }
 }
 
 // Group of buttons side by side on a common background.

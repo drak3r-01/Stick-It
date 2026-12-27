@@ -18,14 +18,15 @@ use windows::Win32::Graphics::Dwm::{DWMWA_EXCLUDED_FROM_PEEK, DwmSetWindowAttrib
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetClassNameW, GetWindowLongPtrW, STYLESTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    GWL_EXSTYLE, GetClassNameW, GetSystemMetrics, GetWindowLongPtrW, SM_CXSMICON, STYLESTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WM_STYLECHANGING, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
+use winit::dpi::PhysicalSize;
 use winit::monitor::MonitorHandle;
 use winit::platform::windows::{
-    Color, CornerPreference, MonitorHandleExtWindows, WindowAttributesExtWindows, WindowExtWindows,
+    Color, CornerPreference, IconExtWindows, MonitorHandleExtWindows, WindowAttributesExtWindows, WindowExtWindows,
 };
-use winit::window::{Window, WindowAttributes};
+use winit::window::{Icon, Window, WindowAttributes};
 
 pub fn has_tray_icon() -> bool {
     true
@@ -51,6 +52,7 @@ pub fn window_attributes(attributes: WindowAttributes, kind: WindowKind) -> Wind
     match kind {
         WindowKind::Note => attributes.with_owner_window(desktop::notes_owner()),
         WindowKind::QuietNote => attributes.with_owner_window(desktop::notes_owner()).with_active(false),
+        WindowKind::Message => attributes.with_active(false),
         _ => attributes,
     }
 }
@@ -115,9 +117,29 @@ pub fn style_menu_window(window: &Window) {
     }
 }
 
+pub fn style_message_window(window: &Window) {
+    window.set_undecorated_shadow(true);
+    window.set_corner_preference(CornerPreference::Round);
+    if let Some(handle) = handle_of(window) {
+        make_tool_window(handle);
+    }
+}
+
 /// The title bar takes the color of the window, as in the applications of Windows 11.
 pub fn style_list_window(window: &Window, background: Rgb) {
     window.set_title_background_color(Some(to_winit_color(background)));
+    // The executable contains the icon drawn for each size: sharper than a big one reduced by Windows.
+    let icon = |size: f64| {
+        let size = (size * window.scale_factor()).round() as u32;
+        Icon::from_resource(1, Some(PhysicalSize::new(size, size))).ok()
+    };
+    window.set_window_icon(icon(16.0));
+    window.set_taskbar_icon(icon(32.0));
+}
+
+/// Width of the icons of the notification area, in pixels.
+pub fn tray_icon_size() -> i32 {
+    unsafe { GetSystemMetrics(SM_CXSMICON) }
 }
 
 pub fn set_note_border(window: &Window, border: Rgb) {

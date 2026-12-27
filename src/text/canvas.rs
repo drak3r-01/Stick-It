@@ -48,6 +48,17 @@ impl Canvas<'_> {
         self.pixels.as_chunks_mut().0.fill(color);
     }
 
+    /// Fades the last rows into the paper.
+    pub fn fade_bottom(&mut self, paper: Rgb, rows: usize) {
+        let rows = rows.min(self.height);
+        for row in 0..rows {
+            let amount = (256 * (row + 1) / rows) as u32;
+            for x in 0..self.width {
+                self.blend(x, self.height - rows + row, paper, amount);
+            }
+        }
+    }
+
     /// Mixes a color into a pixel; `amount` goes from 0 to 256.
     #[inline]
     fn blend(&mut self, x: usize, y: usize, color: Rgb, amount: u32) {

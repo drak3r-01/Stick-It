@@ -1,0 +1,22 @@
+// Message shown where a note was, while the list is closed.
+import { MessageBar } from "controls.slint";
+
+export component MessageWindow inherits Window {
+    in property <string> message;
+    in property <bool> can-undo;
+    out property <length> bar-width: bar.preferred-width;
+    callback undo();
+    no-frame: true;
+    always-on-top: true;
+    title: "Stick-It";
+    icon: @image-url("../assets/logo/png/icon-64.png");
+    default-font-family: "Inter";
+    default-font-size: 13px;
+    min-height: 40px;
+    max-height: 40px;
+    bar := MessageBar {
+        text: root.message;
+        can-undo: root.can-undo;
+        undo => { root.undo(); }
+    }
+}

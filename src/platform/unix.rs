@@ -11,10 +11,16 @@ use std::process::Command;
 pub fn hide_windows_until_painted() {}
 pub fn style_note_window(_: &Window, _: Rgb, _: bool) {}
 pub fn style_menu_window(_: &Window) {}
+pub fn style_message_window(_: &Window) {}
 pub fn style_list_window(_: &Window, _: Rgb) {}
 pub fn set_note_border(_: &Window, _: Rgb) {}
 pub fn set_note_pinned(_: &Window, _: bool) {}
 pub fn raise_among_notes(_: &Window) {}
+
+/// The panel reduces the icon to its own size.
+pub fn tray_icon_size() -> i32 {
+    32
+}
 
 #[cfg(not(target_os = "linux"))]
 mod no_desktop {
@@ -48,7 +54,8 @@ pub fn window_attributes(attributes: WindowAttributes, kind: WindowKind) -> Wind
     #[cfg(target_os = "linux")]
     if kind != WindowKind::Standard {
         use slint::winit_030::winit::platform::x11::{WindowAttributesExtX11, WindowType};
-        return attributes.with_x11_window_type(vec![WindowType::Utility]);
+        let kind = if kind == WindowKind::Message { WindowType::Notification } else { WindowType::Utility };
+        return attributes.with_x11_window_type(vec![kind]);
     }
     let _ = kind;
     attributes

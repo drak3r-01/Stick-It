@@ -1,24 +1,50 @@
 //! The window that lists the notes, the trash, and the choice of the notes folder.
 use super::note_windows::Focus;
-use super::{App, app, defer, notes_from_files, start_store};
-use crate::NoteCard;
+use super::{App, Area, app, create_window, defer, notes_from_files, start_store};
+use crate::{CardPictures, MessageWindow, NoteCard, NoteWindow};
 use crate::colors;
+use crate::editor::markdown;
 use crate::note::{NoteView, SharedNote};
-use crate::platform;
+use crate::platform::{self, WindowKind};
 use crate::storage::folder::{Event, Folder};
 use crate::storage::local_state::{self, LocalState};
+use crate::storage::store::NoteStore;
 use crate::storage::{NoteContent, WindowLayout};
+use crate::text::{self, Theme};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
-use slint::{ComponentHandle, Model, TimerMode};
+use slint::{ComponentHandle, Image, Model, PhysicalPosition, PhysicalSize, TimerMode};
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::time::Duration;
 
 const MESSAGE_DURATION: Duration = Duration::from_secs(6);
+const MAX_MESSAGE_WIDTH: f32 = 360.0;
 
 /// The last note moved to the trash, to undo it.
 pub(super) struct TrashedNote {
     id_in_trash: String,
     layout: WindowLayout,
+}
+
+/// Where a note is, in physical pixels.
+struct Place {
+    center: [i32; 2],
+    screen: Area,
+    scale: f32,
+}
+
+impl Place {
+    fn of(window: &NoteWindow) -> Option<Self> {
+        let place = window.window().with_winit_window(|window| {
+            let (position, size) = (window.outer_position().ok()?, window.outer_size());
+            Some(Place {
+                center: [position.x + size.width as i32 / 2, position.y + size.height as i32 / 2],
+                screen: platform::work_area(&window.current_monitor()?),
+                scale: window.scale_factor() as f32,
+            })
+        });
+        place?
+    }
 }
 
 impl App {
@@ -66,6 +92,16 @@ impl App {
                 app.restore_note(&trashed.id_in_trash, Some(trashed.layout));
             }
         });
+        list.on_empty_trash(|| {
+            let app = app();
+            let result = app.store().folder().empty_trash();
+            match result {
+                Ok(()) => app.clear_message(),
+                Err(error) => app.show_message(&format!("Some notes cannot be deleted: {error}")),
+            }
+            app.update_list();
+        });
+        list.on_find_folder(|| app().find_folder());
         list.on_filter_changed(|| app().update_list());
         list.on_open_folder(|| {
             let path = app().store().folder().path().display().to_string();
@@ -77,6 +113,17 @@ impl App {
                 let _ = slint::invoke_from_event_loop(|| app().move_to_folder(folder));
             });
         });
+        let pictures = list.global::<CardPictures>();
+        pictures.on_title(|title, paper, scale, width| {
+            let theme = Theme::on_paper(colors::from_slint(paper), (14.0 * scale).round());
+            let height = (20.0 * scale).round() as u32;
+            Image::from_rgb8(text::draw_title(&mut app().fonts.borrow_mut(), &title, &theme, width as u32, height))
+        });
+        pictures.on_preview(|markdown, paper, scale, width, height| {
+            let theme = Theme::on_paper(colors::from_slint(paper), (12.0 * scale).round());
+            let (width, height) = (width as u32, height as u32);
+            Image::from_rgb8(text::draw_miniature(&mut app().fonts.borrow_mut(), &markdown, &theme, width, height))
+        });
         list.on_desktop_theme_changed(|| {
             defer(|| {
                 app().style_list();
@@ -87,7 +134,7 @@ impl App {
             defer(|| app().quit_if_nothing_is_shown());
             slint::CloseRequestResponse::HideWindow
         });
-        let is_styled = std::cell::Cell::new(false);
+        let is_styled = Cell::new(false);
         list.window().on_winit_window_event(move |_, _| {
             if !is_styled.replace(true) {
                 app().style_list();
@@ -105,6 +152,7 @@ impl App {
     pub(super) fn show_list(&self) {
         // Before showing the window, otherwise it would show the previous list for a moment.
         self.fill_list();
+        self.hide_message_window();
         let _ = self.list.show();
         self.list.window().with_winit_window(|window| {
             window.set_minimized(false);
@@ -129,18 +177,24 @@ impl App {
                 || content.title.to_lowercase().contains(&search)
                 || content.text.to_lowercase().contains(&search);
             let paper = content.paper(is_dark);
+            let (tasks_done, task_count) = markdown::count_tasks(content.text.lines());
             is_found.then(|| NoteCard {
                 id: id.into(),
                 title: content.display_title().into(),
                 preview: content.preview().into(),
                 paper: colors::to_slint(paper),
                 ink: colors::to_slint(colors::ink_on(paper)),
+                accent: colors::to_slint(colors::accent_on(paper)),
+                is_dark_paper: colors::is_dark(paper),
+                tasks_done: tasks_done as i32,
+                task_count: task_count as i32,
                 is_shown,
                 is_pinned: content.pinned,
             })
         };
         let cards: Vec<NoteCard> = if list.get_shows_trash() {
             let trashed = self.store().folder().list_trash();
+            list.set_trash_count(trashed.len() as i32);
             trashed.iter().filter_map(|file| card(&file.id, &NoteContent::parse(&file.file).content, false)).collect()
         } else {
             let notes = self.notes.borrow();
@@ -161,9 +215,48 @@ impl App {
         self.message_timer.start(TimerMode::SingleShot, MESSAGE_DURATION, || app().clear_message());
     }
 
+    /// Shows a message in a window of its own, where a note was.
+    fn show_message_over(&self, message: &str, Place { center: [x, y], screen, scale }: Place) {
+        let mut window = self.message_window.borrow_mut();
+        if window.is_none() {
+            *window = create_window(WindowKind::Message, MessageWindow::new).ok();
+            if let Some(window) = &*window {
+                window.on_undo(|| app().list.invoke_undo_trash());
+                let is_styled = Cell::new(false);
+                window.window().on_winit_window_event(move |window, _| {
+                    if !is_styled.replace(true) {
+                        window.with_winit_window(platform::style_message_window);
+                    }
+                    EventResult::Propagate
+                });
+            }
+        }
+        let Some(window) = &*window else { return };
+        window.set_message(message.into());
+        window.set_can_undo(true);
+        let size = [window.get_bar_width().min(MAX_MESSAGE_WIDTH), 40.0].map(|v| (v * scale).round() as i32);
+        let [x, y] = screen.fit([x - size[0] / 2, y - size[1] / 2], size);
+        window.window().set_size(PhysicalSize::new(size[0] as u32, size[1] as u32));
+        window.window().set_position(PhysicalPosition::new(x, y));
+        let _ = window.show();
+        window.window().set_position(PhysicalPosition::new(x, y));
+    }
+
     fn clear_message(&self) {
         self.list.set_message("".into());
+        self.hide_message_window();
+        defer(|| app().quit_if_nothing_is_shown());
         self.last_trashed.take();
+    }
+
+    fn hide_message_window(&self) {
+        if let Some(window) = &*self.message_window.borrow() {
+            let _ = window.hide();
+        }
+    }
+
+    pub(super) fn is_message_window_visible(&self) -> bool {
+        self.message_window.borrow().as_ref().is_some_and(|window| window.window().is_visible())
     }
 
     pub(super) fn show_skipped_files(&self, count: usize) {
@@ -182,12 +275,17 @@ impl App {
             }
             (note.id.clone(), note.content().display_title(), note.layout)
         };
+        let place = note.borrow().window().and_then(|window| Place::of(&window));
         let result = self.store().folder().trash(&id);
         match result {
             Ok(id_in_trash) => {
                 self.notes.borrow_mut().retain(|other| !std::rc::Rc::ptr_eq(other, note));
                 *self.last_trashed.borrow_mut() = Some(TrashedNote { id_in_trash, layout });
-                self.show_message(&format!("“{title}” moved to the trash"));
+                let message = format!("“{title}” moved to the trash");
+                self.show_message(&message);
+                if let Some(place) = place.filter(|_| !self.list.window().is_visible()) {
+                    self.show_message_over(&message, place);
+                }
                 self.hide_note(note);
             }
             Err(error) => {
@@ -213,6 +311,31 @@ impl App {
     }
 
     // ---------- Notes folder ----------
+
+    /// The notes folder was missing: shows its notes if it is back.
+    fn find_folder(&self) {
+        let path = self.store().folder().path().to_path_buf();
+        if !path.is_dir() {
+            return self.show_message("The notes folder is still missing");
+        }
+        let mut folder = Folder::new(path.clone(), LocalState::for_folder(&path));
+        let (files, skipped) = folder.load();
+        let notes = notes_from_files(files, &folder.local().load_layouts());
+        self.replace_store(folder);
+        *self.notes.borrow_mut() = notes.clone();
+        self.list.set_is_folder_missing(false);
+        for note in notes.iter().filter(|note| note.borrow().layout.open) {
+            self.show_note(note, Focus::Window);
+        }
+        self.show_skipped_files(skipped);
+        self.update_list();
+    }
+
+    fn replace_store(&self, folder: Folder) -> NoteStore {
+        let generation = self.folder_generation.get() + 1;
+        self.folder_generation.set(generation);
+        self.store.replace(start_store(folder, generation))
+    }
 
     /// Moves the notes to another folder, and shows the ones it already contains.
     fn move_to_folder(&self, path: PathBuf) {
@@ -246,9 +369,7 @@ impl App {
         let others = existing.into_iter().filter(|file| !new_ids.contains(&file.id)).collect();
         let others = notes_from_files(others, &target.local().load_layouts());
 
-        let generation = self.folder_generation.get() + 1;
-        self.folder_generation.set(generation);
-        let previous = self.store.replace(start_store(target, generation));
+        let previous = self.replace_store(target);
         for (note, new_id) in std::iter::zip(&notes, new_ids) {
             let mut note = note.borrow_mut();
             // The originals go to the trash of the previous folder.
