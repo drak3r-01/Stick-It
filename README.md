@@ -1,6 +1,9 @@
-# Stick-It
-
-<img src="assets/logo/png/icon-128.png" width="96" alt="logo">
+<h1>
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="assets/logo/svg/logo-dark.svg">
+<img src="assets/logo/svg/logo.svg" width="320" alt="Stick-It">
+</picture>
+</h1>
 
 Desktop sticky notes for Windows and Linux, with live markdown. The interface is made with **Slint** and drawn by the processor (no GPU needed), the text editor is written from scratch, and everything fits in one executable. The process sleeps while you do nothing: the caret stops blinking after a few seconds and nothing wakes up any more.
 
