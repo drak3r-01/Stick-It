@@ -56,4 +56,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" archives/* --repo "$GITHUB_REPOSITORY" --title "Stick-It $TAG" --generate-notes
+        # A release already created by hand on this tag gets the archives; otherwise it is created.
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" archives/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" archives/* --repo "$GITHUB_REPOSITORY" --title "Stick-It $TAG" --generate-notes
+          fi

@@ -6,6 +6,7 @@ fn main() {
     let built_on_windows = std::env::var("HOST").is_ok_and(|host| host.contains("windows"));
     let built_for_windows = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|system| system == "windows");
     if built_on_windows && built_for_windows {
+        println!("cargo:rerun-if-changed=assets/logo/app.ico");
         let mut resource = winresource::WindowsResource::new();
         resource.set_icon("assets/logo/app.ico");
         resource.set_manifest(include_str!("assets/app.manifest"));
