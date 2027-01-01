@@ -1,6 +1,6 @@
 //! Small pictures of the notes, for the cards of the list. They are drawn like the notes themselves, with their emojis
 //! and their checkboxes, which the text of Slint cannot show.
-use super::{Canvas, Fonts, Theme, draw_line, layout_line};
+use super::{Canvas, Fonts, LineLayout, Theme, draw_line, layout_line};
 use crate::editor::markdown::{self, Decoration, ParsedLine, Reveal, Span, Style};
 use slint::{Rgb8Pixel, SharedPixelBuffer};
 
@@ -44,9 +44,8 @@ pub fn draw_miniature(fonts: &mut Fonts, text: &str, theme: &Theme, width: u32, 
     picture
 }
 
-/// Draws a title on a single line, cut with "…" when it is too long.
-pub fn draw_title(fonts: &mut Fonts, title: &str, theme: &Theme, width: u32, height: u32) -> Picture {
-    let mut picture = blank(theme, width, height);
+/// Lays out a title on a single line, cut with "…" when it is too long.
+pub fn layout_title(fonts: &mut Fonts, title: &str, theme: &Theme, width: f32) -> LineLayout {
     let mut lay_out = |title: &str| {
         let parsed = ParsedLine {
             spans: vec![Span { start: 0, end: title.len(), style: Style { bold: true, ..Style::default() } }],
@@ -58,11 +57,17 @@ pub fn draw_title(fonts: &mut Fonts, title: &str, theme: &Theme, width: u32, hei
         };
         layout_line(fonts, title, &parsed, theme, NO_WRAPPING, true)
     };
-    let mut layout = lay_out(title);
-    if layout.row_edges(0).1 > width as f32 {
-        let (end, _) = layout.byte_at(width as f32 - theme.font_size * 1.2, 0.0);
-        layout = lay_out(&format!("{}…", title[..end].trim_end()));
+    let layout = lay_out(title);
+    if layout.row_edges(0).1 <= width {
+        return layout;
     }
+    let (end, _) = layout.byte_at(width - theme.font_size * 1.2, 0.0);
+    lay_out(&format!("{}…", title[..end].trim_end()))
+}
+
+pub fn draw_title(fonts: &mut Fonts, title: &str, theme: &Theme, width: u32, height: u32) -> Picture {
+    let mut picture = blank(theme, width, height);
+    let layout = layout_title(fonts, title, theme, width as f32);
     let top = ((height as f32 - layout.height) / 2.0).round();
     draw_line(fonts, &mut canvas_of(&mut picture), &layout, (0.0, top), theme, None);
     picture

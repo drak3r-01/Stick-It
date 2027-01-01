@@ -3,9 +3,11 @@
 //! - `display`: what the window shows.
 //! - `input`: pointer, keyboard, input methods.
 //! - `clipboard`: copy and paste.
+//! - `print`: the note as a PDF file.
 pub mod clipboard;
 mod display;
 mod input;
+mod print;
 
 use crate::app::app;
 use crate::colors::{self, Rgb};
@@ -44,6 +46,7 @@ pub enum Request {
     NewNote,
     Hide,
     Trash,
+    Print,
     ShowList,
     SearchNotes,
     OpenLink(String),
@@ -70,6 +73,8 @@ pub struct NoteView {
     is_desktop_dark: bool,
     /// The note has the focus: it shows its caret, and the markers of the edited lines.
     is_active: bool,
+    /// When it last became active.
+    pub activated: Option<Instant>,
     shows_toolbar: bool,
     pointer: Pointer,
     /// Where a line wraps, the caret is at the end of the row rather than at the start of the next one.
@@ -108,6 +113,7 @@ impl NoteView {
                 display,
                 is_desktop_dark: false,
                 is_active: false,
+                activated: None,
                 shows_toolbar: false,
                 pointer: Pointer::default(),
                 caret_at_row_end: false,
@@ -205,6 +211,7 @@ impl NoteView {
         }
         self.refresh(false);
         if is_active {
+            self.activated = Some(Instant::now());
             self.restart_caret_blinking();
         }
     }
@@ -384,6 +391,7 @@ impl NoteView {
             Command::SearchNotes => Request::SearchNotes,
             Command::Hide => Request::Hide,
             Command::Trash => Request::Trash,
+            Command::Print => Request::Print,
             Command::OpenFormatMenu => Request::OpenFormatMenu,
             Command::OpenNoteMenu => Request::OpenNoteMenu,
             // Handled by the application, which knows where to type the name.

@@ -16,6 +16,7 @@ Desktop sticky notes for Windows and Linux, with live markdown. The interface is
 - **Live markdown**, in the manner of Obsidian: the markers are hidden, except on the lines being edited. `# titles`, `**bold**`, `*italic*`, `++underline++`, `~~strikethrough~~`, `==highlight==`, `` `code` ``, ```` ``` ```` blocks, bullets, numbers and nested lists, `- [ ]` tasks (click to check), `>` quotes, `---`, `[text](url)` links and bare addresses (click to open).
 - **Format bar** above the selection, and a right-click menu with everything: format, paragraphs, color, text size, name.
 - **Color emojis** (Noto Color Emoji, Unicode 18): sequences, flags and skin tones count as one character.
+- **Print** (⋯ › Print…, Ctrl+P, or the menu of a card in the list): makes a PDF that looks like the note, in its real size on an A4 page, and opens it in your PDF reader. All the text is there, on several pages if needed.
 - **Colors**: six pastels, "system" (light or dark, following the theme of the desktop) and any custom color. The caret, the selection and the boxes take the hue of the note.
 
 ## Editor
@@ -37,6 +38,7 @@ Desktop sticky notes for Windows and Linux, with live markdown. The interface is
 | Ctrl+= / Ctrl+- | text size |
 | Ctrl+N / Ctrl+W | new note, hide the note |
 | Ctrl+F | search all the notes |
+| Ctrl+P | print the note |
 | F2 | rename the note |
 | Alt+↑ / Alt+↓ | move lines (with Shift: duplicate) |
 
@@ -78,7 +80,7 @@ On Debian or Ubuntu, building needs `libfontconfig1-dev`. Under Wayland, Stick-I
 | Folder | Content |
 |---|---|
 | `src/app` | the application: windows, menu, list, synchronization |
-| `src/note` | one note: display, keyboard and mouse, clipboard |
+| `src/note` | one note: display, keyboard and mouse, clipboard, printing |
 | `src/editor` | the text being edited, markdown, formatting commands |
 | `src/text` | text engine: fonts, line layout, drawing |
 | `src/storage` | files, merge, state of this computer |

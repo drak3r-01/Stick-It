@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// Position of a window on the screens.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,6 +86,20 @@ fn state_folder() -> PathBuf {
 /// Replaces the report of the previous crash.
 pub fn save_crash_report(report: &str) {
     let _ = super::write_atomically(&state_folder().join("crash.txt"), report);
+}
+
+/// Folder of the PDF files made to print notes. The ones of the previous days are deleted.
+pub fn prepare_print_folder() -> io::Result<PathBuf> {
+    const KEPT: Duration = Duration::from_secs(24 * 3600);
+    let folder = state_folder().join("print");
+    super::create_private_folder(&folder)?;
+    for entry in std::fs::read_dir(&folder)?.flatten() {
+        let age = entry.metadata().and_then(|metadata| metadata.modified()).ok().and_then(|time| time.elapsed().ok());
+        if age.is_some_and(|age| age > KEPT) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    Ok(folder)
 }
 
 pub struct LocalState {

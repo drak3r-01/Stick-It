@@ -33,7 +33,8 @@ pub(super) enum Focus {
 impl App {
     /// Shows a note, or brings it to the front if it is shown already.
     pub(super) fn show_note(&self, note: &SharedNote, focus: Focus) {
-        if let Some(window) = note.borrow().window() {
+        let shown = note.borrow().window();
+        if let Some(window) = shown {
             window.window().with_winit_window(|window| {
                 window.set_minimized(false);
                 window.focus_window();
@@ -125,8 +126,10 @@ impl App {
 
     /// The hidden notes stay hidden: the list shows them.
     pub(super) fn raise_shown_notes(&self) {
-        let shown: Vec<SharedNote> =
+        let mut shown: Vec<SharedNote> =
             self.notes.borrow().iter().filter(|note| note.borrow().is_shown()).cloned().collect();
+        // The last one raised ends up in front: they keep their order.
+        shown.sort_by_key(|note| note.borrow().activated);
         for note in &shown {
             self.show_note(note, Focus::Window);
         }

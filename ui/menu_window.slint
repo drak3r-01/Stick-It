@@ -213,8 +213,8 @@ export component MenuWindow inherits Window {
     // ---------- Keyboard ----------
     // Item reached with the arrow keys, or -1: the commands of the menu, from top to bottom.
     in-out property <int> current-item: -1;
-    property <[Command]> items: root.is-from-list ? [Command.rename, Command.toggle-pinned, Command.toggle-shown, Command.trash]
-        : [Command.rename, Command.toggle-pinned, Command.new-note, Command.show-list, Command.hide, Command.trash];
+    property <[Command]> items: root.is-from-list ? [Command.rename, Command.toggle-pinned, Command.toggle-shown, Command.print, Command.trash]
+        : [Command.rename, Command.toggle-pinned, Command.print, Command.new-note, Command.show-list, Command.hide, Command.trash];
     property <Command> current-command: root.items[root.current-item];
     pure function is-current(command: Command) -> bool { root.current-item >= 0 && root.current-command == command }
 
@@ -324,6 +324,7 @@ export component MenuWindow inherits Window {
                 MenuItem { icon: Icons.pencil; text: "Rename…"; shortcut: root.is-from-list ? "" : "F2"; is-current: root.is-current(Command.rename); clicked => { root.command(Command.rename); } }
                 MenuItem { icon: Icons.pin; text: "Keep on top"; checked: root.is-pinned; is-current: root.is-current(Command.toggle-pinned); clicked => { root.command(Command.toggle-pinned); } }
                 if root.is-from-list: MenuItem { icon: root.is-shown ? Icons.eye-off : Icons.eye; text: root.is-shown ? "Hide" : "Show"; is-current: root.is-current(Command.toggle-shown); clicked => { root.command(Command.toggle-shown); } }
+                MenuItem { icon: Icons.printer; text: "Print…"; shortcut: root.is-from-list ? "" : "Ctrl+P"; is-current: root.is-current(Command.print); clicked => { root.command(Command.print); } }
                 Separator { }
                 if !root.is-from-list: VerticalLayout {
                     MenuItem { icon: Icons.plus; text: "New note"; shortcut: "Ctrl+N"; is-current: root.is-current(Command.new-note); clicked => { root.command(Command.new-note); } }

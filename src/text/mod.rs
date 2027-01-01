@@ -15,10 +15,10 @@ mod layout;
 mod miniature;
 mod paint;
 
-pub use canvas::{Canvas, Paint, Rect};
+pub use canvas::{Canvas, Paint, Rect, coverage_at, rounded_rect_distance};
 pub use fonts::{Fonts, register_interface_fonts};
 pub use layout::{LINE_HEIGHT, LineLayout, layout_line};
-pub use miniature::{draw_miniature, draw_title};
+pub use miniature::{draw_miniature, draw_title, layout_title};
 pub use paint::{LineSelection, draw_line};
 
 use crate::colors::{self, Rgb};
@@ -61,7 +61,7 @@ impl Theme {
         if self.is_dark { 0.55 } else { 0.5 }
     }
 
-    fn on_accent(&self) -> Rgb {
+    pub fn on_accent(&self) -> Rgb {
         if self.is_dark { colors::DARK_INK } else { [255; 3] }
     }
 
