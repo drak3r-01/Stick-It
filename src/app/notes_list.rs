@@ -193,15 +193,18 @@ impl App {
         let background = colors::from_slint(list.get_background_color());
         let shows_trash = list.get_shows_trash();
         let card = |id: &str, content: &NoteContent, is_shown: bool| {
-            let is_faded = !is_shown && !shows_trash;
             let is_found = search.is_empty()
                 || content.title.to_lowercase().contains(&search)
                 || content.text.to_lowercase().contains(&search);
+            if !is_found {
+                return None;
+            }
+            let is_faded = !is_shown && !shows_trash;
             // Hidden notes are paler.
             let paper = content.paper(is_dark);
             let paper = if is_faded { colors::blend(paper, background, 0.42) } else { paper };
             let (tasks_done, task_count) = markdown::count_tasks(content.text.lines());
-            is_found.then(|| NoteCard {
+            Some(NoteCard {
                 id: id.into(),
                 title: content.display_title().into(),
                 preview: content.preview().into(),

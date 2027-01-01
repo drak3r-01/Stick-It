@@ -14,12 +14,16 @@ use std::rc::Rc;
 use std::time::Instant;
 
 /// Height of the header, and margins of the text, in logical pixels.
-const HEADER_HEIGHT: f32 = 36.0;
-const MARGIN_X: f32 = 16.0;
-const MARGIN_TOP: f32 = 8.0;
-const MARGIN_BOTTOM: f32 = 18.0;
+pub const HEADER_HEIGHT: f32 = 36.0;
+pub const MARGIN_X: f32 = 16.0;
+pub const MARGIN_TOP: f32 = 8.0;
+pub const MARGIN_BOTTOM: f32 = 18.0;
 /// The font of the notes looks bigger than others at the same size.
 const FONT_SCALE: f32 = 0.94;
+
+pub fn note_theme(paper: Rgb, font_size: f32, scale: f32) -> Theme {
+    Theme::on_paper(paper, (font_size * FONT_SCALE * scale).round())
+}
 
 /// Everything the layout of a line depends on, apart from the width and the theme. The text itself is not needed: the
 /// identifier of a line changes with it.
@@ -295,7 +299,7 @@ impl NoteView {
         // fall between two pixels and look blurry.
         let header_height = (HEADER_HEIGHT * scale).round();
         window.set_header_height(header_height / scale);
-        let theme = Theme::on_paper(self.paper(), (self.content.font_size * FONT_SCALE * scale).round());
+        let theme = note_theme(self.paper(), self.content.font_size, scale);
         let width = size.width.max(1);
         let display = &mut self.display;
         display.height = (size.height as f32 - header_height).max(1.0);

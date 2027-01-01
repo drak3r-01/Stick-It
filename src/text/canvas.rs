@@ -34,7 +34,7 @@ pub struct Canvas<'a> {
 }
 
 /// Coverage of a pixel whose center is at this distance outside of the edge of a shape (negative inside).
-fn coverage_at(distance: f32) -> f32 {
+pub fn coverage_at(distance: f32) -> f32 {
     (0.5 - distance).clamp(0.0, 1.0)
 }
 
@@ -70,14 +70,26 @@ impl Canvas<'_> {
 
     /// Paints a shape given by the distance from each pixel to its edge.
     fn shape(&mut self, columns: Range<usize>, rows: Range<usize>, paint: Paint, distance: impl Fn(f32, f32) -> f32) {
+        self.shade(columns, rows, |x, y| Paint::new(paint.color, coverage_at(distance(x, y)) * paint.opacity));
+    }
+
+    /// Paints each pixel with the paint given for its center.
+    fn shade(&mut self, columns: Range<usize>, rows: Range<usize>, paint_at: impl Fn(f32, f32) -> Paint) {
         for y in rows {
             for x in columns.clone() {
-                let coverage = coverage_at(distance(x as f32 + 0.5, y as f32 + 0.5));
-                if coverage > 0.0 {
-                    self.blend(x, y, paint.color, (coverage * paint.opacity * 256.0 + 0.5) as u32);
+                let paint = paint_at(x as f32 + 0.5, y as f32 + 0.5);
+                if paint.opacity > 0.0 {
+                    self.blend(x, y, paint.color, (paint.opacity * 256.0 + 0.5) as u32);
                 }
             }
         }
+    }
+
+    /// Paints each pixel of a rectangle with the paint given for its center.
+    pub fn shade_rect(&mut self, rect: Rect, paint_at: impl Fn(f32, f32) -> Paint) {
+        let columns = pixels_between(rect.x, rect.x + rect.width, self.width);
+        let rows = pixels_between(rect.y, rect.y + rect.height, self.height);
+        self.shade(columns, rows, paint_at);
     }
 
     pub fn rounded_rect(&mut self, rect: Rect, radius: f32, paint: Paint) {
@@ -107,6 +119,23 @@ impl Canvas<'_> {
         let columns = pixels_between(center_x - extent, center_x + extent, self.width);
         let rows = pixels_between(center_y - extent, center_y + extent, self.height);
         self.shape(columns, rows, paint, |x, y| ((x - center_x).hypot(y - center_y) - radius).abs() - thickness / 2.0);
+    }
+
+    /// Part of a ring with round ends, clockwise from the top. `fraction`: 1 for a whole ring.
+    pub fn arc(&mut self, center: (f32, f32), radius: f32, thickness: f32, fraction: f32, paint: Paint) {
+        let extent = radius + thickness;
+        let area = Rect { x: center.0 - extent, y: center.1 - extent, width: 2.0 * extent, height: 2.0 * extent };
+        let end = fraction * std::f32::consts::TAU;
+        let (end_x, end_y) = (radius * end.sin(), -radius * end.cos());
+        self.shade_rect(area, |x, y| {
+            let (x, y) = (x - center.0, y - center.1);
+            let distance = if x.atan2(-y).rem_euclid(std::f32::consts::TAU) <= end {
+                (x.hypot(y) - radius).abs()
+            } else {
+                x.hypot(y + radius).min((x - end_x).hypot(y - end_y))
+            };
+            Paint::new(paint.color, coverage_at(distance - thickness / 2.0) * paint.opacity)
+        });
     }
 
     /// Outline drawn inside a rounded rectangle.
@@ -167,7 +196,8 @@ impl Canvas<'_> {
     }
 }
 
-fn rounded_rect_distance(rect: Rect, radius: f32, x: f32, y: f32) -> f32 {
+/// Distance from a point to the edge of a rounded rectangle, negative inside.
+pub fn rounded_rect_distance(rect: Rect, radius: f32, x: f32, y: f32) -> f32 {
     let radius = radius.min(rect.width / 2.0).min(rect.height / 2.0);
     let from_core_x = (x - rect.x - rect.width / 2.0).abs() - (rect.width / 2.0 - radius);
     let from_core_y = (y - rect.y - rect.height / 2.0).abs() - (rect.height / 2.0 - radius);

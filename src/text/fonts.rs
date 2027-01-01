@@ -2,8 +2,9 @@
 use super::emoji::EmojiImages;
 use crate::editor::markdown::Style;
 use ab_glyph::{Font, FontRef, GlyphId, PxScale, ScaleFont};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
+use std::sync::{Mutex, PoisonError};
 
 /// Fonts embedded in the application.
 static EMBEDDED: [&[u8]; 5] = [
@@ -169,16 +170,12 @@ impl Fonts {
         (face, GlyphId(0))
     }
 
-    /// Loads a font of the system. It is kept until the application stops, hence the leak.
     fn system_face(&mut self, path: &'static str) -> Option<u8> {
         if let Some(face) = self.system_faces.get(path) {
             return *face;
         }
-        let load = || {
-            let data: &'static [u8] = Box::leak(std::fs::read(path).ok()?.into_boxed_slice());
-            FontRef::try_from_slice_and_index(data, 0).ok()
-        };
-        let face = load().map(|font| {
+        let font = system_font(path).and_then(|data| FontRef::try_from_slice_and_index(data, 0).ok());
+        let face = font.map(|font| {
             self.faces.push(font);
             self.faces.len() as u8 - 1
         });
@@ -224,6 +221,14 @@ impl Fonts {
     pub fn without_kerning() -> Self {
         Fonts { kerning_tables: vec![], ..Fonts::load() }
     }
+}
+
+/// Content of a font of the system. It is kept until the application stops, hence the leak: printing, on another
+/// thread, uses the same one.
+fn system_font(path: &'static str) -> Option<&'static [u8]> {
+    static LOADED: Mutex<BTreeMap<&str, Option<&[u8]>>> = Mutex::new(BTreeMap::new());
+    let mut loaded = LOADED.lock().unwrap_or_else(PoisonError::into_inner);
+    *loaded.entry(path).or_insert_with(|| Some(Box::leak(std::fs::read(path).ok()?.into_boxed_slice())))
 }
 
 fn units_per_em(font: &FontRef) -> f32 {

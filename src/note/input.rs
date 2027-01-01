@@ -75,6 +75,7 @@ fn shortcut(key: KeyPress) -> Option<Command> {
         ("." | ">", true) => Command::Quote,
         ("n", _) => Command::NewNote,
         ("f", _) => Command::SearchNotes,
+        ("p", _) => Command::Print,
         ("w", _) => Command::Hide,
         ("=" | "+", _) => Command::BiggerText,
         ("-" | "_", _) => Command::SmallerText,

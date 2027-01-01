@@ -39,6 +39,13 @@ cp -r "$demo" "$work/notes"
 echo "not a note" >"$work/notes/other.txt"
 export STICKIT_DIR=$work/notes STICKIT_STATE_DIR=$work/state XDG_RUNTIME_DIR=$work/runtime XDG_CONFIG_HOME=$work/config
 
+# Takes the place of the PDF reader.
+mkdir "$work/bin"
+printf '#!/bin/bash\ncp "$1" "%s/printed.pdf"\n' "$out" >"$work/bin/xdg-open"
+chmod +x "$work/bin/xdg-open"
+export PATH=$work/bin:$PATH
+rm -f "$out/printed.pdf"
+
 start
 shot 1-start
 check "the four notes are shown" is_open 4
@@ -65,6 +72,11 @@ check "a killed process loses nothing older than a second" grep -q "saved after 
 start
 check "a killed process leaves nothing that prevents the next start" is_open 4
 layouts=$(sort "$work"/state/*/layouts.txt)
+
+click 550 180
+xdotool key ctrl+p sleep 2
+check "Ctrl+P makes a PDF and opens it" grep -q "%%EOF" "$out/printed.pdf"
+check "in the local data" [ "$(ls "$work/state/print")" = "Stick-It - Ideas.pdf" ]
 
 # A right click low on "Emojis" (400, 400): the whole menu does not fit below.
 click 550 650 3

@@ -314,6 +314,7 @@ fn handle_request(note: &Weak<RefCell<NoteView>>, request: Request) {
         Request::NewNote => app.create_note(Some(&note)),
         Request::Hide => app.hide_note(&note),
         Request::Trash => app.trash_note(&note),
+        Request::Print => print_note(&note),
         Request::ShowList => app.show_list(),
         Request::SearchNotes => {
             app.show_list();
@@ -330,6 +331,21 @@ fn handle_request(note: &Weak<RefCell<NoteView>>, request: Request) {
             app.show_message(message);
         }
     }
+}
+
+/// Makes a PDF of the note, and opens it in the application that shows PDF files: the user prints it from there.
+fn print_note(note: &SharedNote) {
+    let printout = note.borrow().printout();
+    std::thread::spawn(move || {
+        let result = printout.save();
+        let _ = slint::invoke_from_event_loop(move || match result {
+            Ok(path) => platform::open(&path.to_string_lossy()),
+            Err(error) => {
+                app().show_list();
+                app().show_message(&format!("The note cannot be printed: {error}"));
+            }
+        });
+    });
 }
 
 fn create_tray_icon() -> Result<crate::TrayIcon, slint::PlatformError> {
