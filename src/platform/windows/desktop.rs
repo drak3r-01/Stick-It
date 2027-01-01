@@ -7,20 +7,19 @@ use crate::diagnostics;
 use slint::Timer;
 use slint::winit_030::winit::window::Window;
 use std::cell::{Cell, RefCell};
-use std::cmp::Reverse;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
-use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EnumWindows,
     GW_HWNDNEXT, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow, GetTopWindow, GetWindow, GetWindowLongPtrW,
-    GetWindowRect, HWND_BOTTOM, HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, SET_WINDOW_POS_FLAGS,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow, WINDOWPOS,
-    WINEVENT_OUTOFCONTEXT, WM_ENDSESSION, WM_QUERYENDSESSION, WM_WINDOWPOSCHANGING, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    GetWindowRect, HWND_BOTTOM, HWND_TOP, HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, SET_WINDOW_POS_FLAGS,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
+    ShowWindow, WINDOWPOS, WINEVENT_OUTOFCONTEXT, WM_ENDSESSION, WM_ENTERSIZEMOVE, WM_LBUTTONDOWN, WM_NCDESTROY,
+    WM_QUERYENDSESSION, WM_WINDOWPOSCHANGING, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{BOOL, w};
 
@@ -28,7 +27,9 @@ const KEEP_RANK_SUBCLASS_ID: usize = 1;
 const SESSION_END_SUBCLASS_ID: usize = 4;
 /// Duration of the animation of a window being minimized (about 250 ms on Windows 10 and 11).
 const MINIMIZE_ANIMATION: Duration = Duration::from_millis(300);
-const ONLY_CHANGE_RANK: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(SWP_NOMOVE.0 | SWP_NOSIZE.0 | SWP_NOACTIVATE.0);
+/// Without `SWP_NOOWNERZORDER`, Windows would move all the notes together, because they have the same owner.
+const ONLY_CHANGE_RANK: SET_WINDOW_POS_FLAGS =
+    SET_WINDOW_POS_FLAGS(SWP_NOMOVE.0 | SWP_NOSIZE.0 | SWP_NOACTIVATE.0 | SWP_NOOWNERZORDER.0);
 
 #[derive(Clone, Copy)]
 struct NoteHandle {
@@ -151,16 +152,57 @@ pub fn set_note_pinned(window: &Window, pinned: bool) {
         }
     });
     unsafe {
-        if pinned {
-            let _ = RemoveWindowSubclass(window, Some(keep_rank), KEEP_RANK_SUBCLASS_ID);
-        } else {
-            let _ = SetWindowSubclass(window, Some(keep_rank), KEEP_RANK_SUBCLASS_ID, 0);
-            set_rank(window, resting_place());
+        let _ = SetWindowSubclass(window, Some(keep_rank), KEEP_RANK_SUBCLASS_ID, 0);
+    }
+    if !pinned {
+        while_reordering(|| set_rank(window, resting_place()));
+        // A note that appears by itself stays behind the one where the user is typing.
+        let active = unsafe { GetActiveWindow() };
+        if is_on_desktop(active) {
+            raise(active);
         }
     }
 }
 
-/// Windows raises a window that is clicked or activated: this keeps the note where it rests.
+fn is_on_desktop(window: HWND) -> bool {
+    NOTES.with(|notes| notes.borrow().iter().any(|note| note.window == window.0 as isize && note.on_desktop))
+}
+
+/// The window below which a note must go to be in front of the other notes resting on the desktop. `None` when it
+/// already is.
+fn place_in_front(window: HWND) -> Option<HWND> {
+    let mut above = HWND_TOP;
+    let mut next = unsafe { GetTopWindow(None) };
+    while let Ok(current) = next {
+        if current == window {
+            return None;
+        }
+        if is_on_desktop(current) {
+            return Some(above);
+        }
+        above = current;
+        next = unsafe { GetWindow(current, GW_HWNDNEXT) };
+    }
+    None
+}
+
+/// Puts a note in front of the other notes, all staying below the applications.
+fn raise(window: HWND) {
+    if let Some(above) = place_in_front(window) {
+        while_reordering(|| set_rank(window, above));
+    }
+}
+
+/// The note that takes the focus goes in front of the other notes.
+pub fn raise_among_notes(window: &Window) {
+    if let Some(window) = super::handle_of(window).filter(|window| is_on_desktop(*window)) {
+        raise(window);
+    }
+}
+
+/// Windows brings a window that is clicked or activated to the front, above the applications: a note resting on the
+/// desktop only goes in front of the other notes. This is done here, and not later with a timer: while the user is
+/// dragging a window, Windows runs its own event loop and the timers of Slint wait for the end.
 unsafe extern "system" fn keep_rank(
     window: HWND,
     message: u32,
@@ -170,35 +212,27 @@ unsafe extern "system" fn keep_rank(
     _data: usize,
 ) -> LRESULT {
     unsafe {
+        if message == WM_NCDESTROY {
+            NOTES.with(|notes| notes.borrow_mut().retain(|note| note.window != window.0 as isize));
+        }
+        // Windows does not rank again a note that is active already, when it is clicked or dragged.
+        if matches!(message, WM_LBUTTONDOWN | WM_ENTERSIZEMOVE) && is_on_desktop(window) {
+            raise(window);
+        }
         if message == WM_WINDOWPOSCHANGING && !REORDERING.with(Cell::get) {
             let position = &mut *(lparam.0 as *mut WINDOWPOS);
-            // The active note being dragged keeps its rank among the notes.
-            let only_moves = position.flags.contains(SWP_NOZORDER) && GetActiveWindow() == window;
-            if !only_moves {
-                position.flags &= !SWP_NOZORDER;
-                position.hwndInsertAfter = resting_place();
+            position.flags |= SWP_NOOWNERZORDER;
+            if !position.flags.contains(SWP_NOZORDER) && is_on_desktop(window) {
+                // With the activated note, Windows also brings the others, which have the same owner: they stay in place.
+                let is_activated = !position.flags.contains(SWP_NOACTIVATE);
+                match place_in_front(window).filter(|_| is_activated) {
+                    Some(above) => position.hwndInsertAfter = above,
+                    None => position.flags |= SWP_NOZORDER,
+                }
             }
         }
         DefSubclassProc(window, message, wparam, lparam)
     }
-}
-
-/// The note that takes the focus goes in front of the other notes, all staying below the applications.
-/// Windows ranks an activated window after the focus event: wait for it to be done.
-pub fn raise_among_notes(window: &Window) {
-    let Some(window) = super::handle_of(window) else { return };
-    let window = window.0 as isize;
-    Timer::single_shot(Duration::from_millis(30), move || {
-        let notes = NOTES.with(|notes| notes.borrow().clone());
-        if !notes.iter().any(|note| note.window == window && note.on_desktop) {
-            return;
-        }
-        // Slide the others just below the active one, starting from the lowest: their relative order is unchanged.
-        let mut others: Vec<HWND> =
-            notes.iter().filter(|note| note.on_desktop && note.window != window).map(NoteHandle::hwnd).collect();
-        others.sort_by_cached_key(|other| Reverse(rank_of(*other)));
-        while_reordering(|| others.into_iter().for_each(|other| set_rank(other, HWND(window as *mut _))));
-    });
 }
 
 /// Number of windows above this one.
@@ -293,10 +327,7 @@ fn set_desktop_shown(shown: bool) {
     if was_shown != shown {
         diagnostics::trace(format_args!("desktop shown: {shown}"));
     }
-    let notes = NOTES.with(|notes| {
-        notes.borrow_mut().retain(|note| unsafe { IsWindow(Some(note.hwnd())).as_bool() });
-        notes.borrow().clone()
-    });
+    let notes = NOTES.with(|notes| notes.borrow().clone());
     if shown {
         for note in &notes {
             unsafe {
@@ -316,15 +347,12 @@ fn set_desktop_shown(shown: bool) {
         notes.iter().filter(|note| note.on_desktop).map(NoteHandle::hwnd).filter(needs_move).collect();
     if !from_top.is_empty() {
         from_top.sort_by_cached_key(|window| rank_of(*window));
-        // Each note goes to the very top or the very bottom, so the last one moved ends up first (or last).
-        if shown {
-            from_top.iter().rev().for_each(|window| set_rank(*window, HWND_TOPMOST));
-        } else {
-            from_top.iter().for_each(|window| set_rank(*window, HWND_BOTTOM));
-        }
-        // Windows does not always respect that order for owned windows that become topmost (seen on the bench):
-        // slide each one just below the previous one.
-        while_reordering(|| from_top.windows(2).for_each(|pair| set_rank(pair[1], pair[0])));
+        // Windows does not respect the order in which owned windows are moved there (seen on the bench): slide then each
+        // one just below the previous one.
+        while_reordering(|| {
+            from_top.iter().rev().for_each(|window| set_rank(*window, resting_place()));
+            from_top.windows(2).for_each(|pair| set_rank(pair[1], pair[0]));
+        });
     }
     let menu = HWND(MENU.with(Cell::get) as *mut _);
     if unsafe { IsWindow(Some(menu)).as_bool() && IsWindowVisible(menu).as_bool() } {

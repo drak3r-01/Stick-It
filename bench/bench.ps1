@@ -70,6 +70,14 @@ public class M { [DllImport("user32.dll")] public static extern void mouse_event
   [DllImport("user32.dll")] static extern bool SystemParametersInfo(int a, int b, ref AI p, int c);
   // Animation of minimized and restored windows (often disabled on the virtual machine of the bench).
   public static bool MinAnimate(bool on) { var a = new AI { Size = 8, MinAnimate = on ? 1 : 0 }; return SystemParametersInfo(0x49, 8, ref a, 0); }
+  [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool SetParameter(int a, int b, IntPtr p, int c);
+  // A dragged window moves with the pointer, as on any computer: the virtual machine only shows its outline.
+  public static bool DragFullWindows() { return SetParameter(0x25, 1, IntPtr.Zero, 0); }
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, int flags);
+  // What Windows does to a window whose frame changes (theme, scale of the screen): its rank must not change.
+  public static bool ChangeFrameAt(int x, int y) {
+    return SetWindowPos(GetAncestor(WindowFromPoint(new P { X = x, Y = y }), 2), IntPtr.Zero, 0, 0, 0, 0, 0x37);
+  }
   // Client area, on the screen, of the main window of a process (visible, not a tool window): the notes list.
   [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out R r);
   [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref P p);
@@ -130,6 +138,7 @@ public class M { [DllImport("user32.dll")] public static extern void mouse_event
   } }
 "@
 [void][M]::SetProcessDPIAware()
+[void][M]::DragFullWindows()
 # Taskbar buttons (UI Automation): the notes must not have one, only the notes list does while it is open. Notepad is
 # the control sample: the detector must see it.
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -289,17 +298,29 @@ Clean; DoubleClick 790 138; Start-Sleep -Milliseconds 400; Keys "My name{ENTER}"
 # The active note must be in front of the others. "Emojis" (400,400) is moved up over "Ideas" (400,80): it is active, so
 # in front; a click on "Ideas" brings that one to the front, and so on. Two cases: no application window (desktop shown,
 # notes on top) and with a visible Notepad (notes at the bottom).
+function HeaderOfEmojis() { return [int]([M]::TopAt(550, 470) -split ",")[1] + 18 }
+function DragEmojis($y) { Drag 520 (HeaderOfEmojis) 520 $y; Start-Sleep -Milliseconds 500 }
 function TestOrder($tag) {
-  & Clean; Drag 520 418 520 300; Start-Sleep -Milliseconds 500
+  # In front as soon as the button of the mouse is pressed, and while the note is dragged.
+  & Clean; $start = HeaderOfEmojis; Point 520 $start; Down
+  foreach ($k in 1..5) { MoveTo 520 ($start - 24 * $k); Start-Sleep -Milliseconds 60 }
+  $r["order_${tag}_while_dragging"] = [M]::TopAt(550, 350); Shot "8-order-dragging-$tag"
+  $r["order_${tag}_emojis_in_front_while_dragging"] = -not ($r["order_${tag}_while_dragging"] -like "400,80,*")
+  Up; Start-Sleep -Milliseconds 500
   $r["order_${tag}_after_move"] = [M]::TopAt(550, 350)
   $r["order_${tag}_emojis_in_front_after_move"] = -not ($r["order_${tag}_after_move"] -like "400,80,*")
+  # Another note changes: the active one stays in front of it.
+  [void][M]::ChangeFrameAt(550, 95); Start-Sleep -Milliseconds 300
+  $r["order_${tag}_emojis_in_front_after_change_of_ideas"] = -not ([M]::TopAt(550, 350) -like "400,80,*")
+  & Clean; Point 550 95; Down; Start-Sleep -Milliseconds 100
+  $r["order_${tag}_ideas_in_front_while_pressed"] = ([M]::TopAt(550, 350) -like "400,80,*"); Up
   & Clean; Click 550 95; Start-Sleep -Milliseconds 500; Shot "8a-order-ideas-$tag"
   $r["order_${tag}_after_click_ideas"] = [M]::TopAt(550, 350)
   $r["order_${tag}_ideas_in_front"] = ($r["order_${tag}_after_click_ideas"] -like "400,80,*")
   & Clean; Click 550 500; Start-Sleep -Milliseconds 500; Shot "8b-order-emojis-$tag"
   $r["order_${tag}_after_click_emojis"] = [M]::TopAt(550, 350)
   $r["order_${tag}_emojis_in_front"] = -not ($r["order_${tag}_after_click_emojis"] -like "400,80,*")
-  & Clean; Drag 520 312 520 430; Start-Sleep -Milliseconds 500
+  & Clean; DragEmojis 418
 }
 TestOrder "desktop"
 $np = Start-Process notepad -PassThru; Start-Sleep 3
@@ -310,7 +331,7 @@ Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
 # Desktop shown, two notes that overlap: an application that opens without covering them (notes at the bottom), then is
 # minimized (notes in front of the desktop), must not change their order. Tried with each of the two notes in front.
 function TestSwitch($tag, $y, $ideas) {
-  & Clean; Drag 520 418 520 300; Start-Sleep -Milliseconds 500
+  & Clean; DragEmojis 306
   & Clean; Click 550 $y; Start-Sleep -Milliseconds 500
   $np = Start-Process notepad -PassThru; Start-Sleep 2
   [void][M]::MoveByClass("Notepad", 0, 500, 390, 200); Start-Sleep 2
@@ -321,7 +342,7 @@ function TestSwitch($tag, $y, $ideas) {
   $r["switch_${tag}_desktop"] = [M]::TopAt(550, 350)
   $r["switch_${tag}_desktop_ok"] = (($r["switch_${tag}_desktop"] -like "400,80,*") -eq $ideas)
   Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
-  & Clean; Drag 520 312 520 430; Start-Sleep -Milliseconds 500
+  & Clean; DragEmojis 418
 }
 TestSwitch "ideas" 95 $true
 TestSwitch "emojis" 500 $false
@@ -333,6 +354,9 @@ function TestDesktop($tag) {
   $np = Start-Process notepad -PassThru -WindowStyle Maximized; Start-Sleep 3; Clean
   $r["${tag}_under_notepad"] = -not (NoteVisible 550 250)
   Shot "9a-$tag-notepad"
+  # A click on the pinned note does not bring the others above the applications.
+  Click 150 58; Start-Sleep -Milliseconds 500
+  $r["${tag}_under_notepad_after_click_on_pinned"] = -not (NoteVisible 550 250)
   if ($tag -eq "watched") {
     Taskbar "notepad"
     # The maximized Notepad is minimized (with animation): the notes must appear behind it, without passing in front.
