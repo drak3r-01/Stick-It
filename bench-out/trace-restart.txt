@@ -1,0 +1,125 @@
+    0.0 ms show note
+    2.1 ms refresh: 420.3µs
+    3.9 ms refresh: 10.2µs
+    5.8 ms refresh: 5.1µs
+    7.0 ms show note
+   10.5 ms refresh: 2.4668ms
+   11.6 ms refresh: 8.5µs
+   12.9 ms refresh: 6.4µs
+   14.0 ms show note
+   15.0 ms refresh: 300.5µs
+   15.9 ms refresh: 5.1µs
+   17.1 ms refresh: 5.6µs
+   18.2 ms show note
+   19.4 ms refresh: 498.4µs
+   20.7 ms refresh: 17.9µs
+   22.4 ms refresh: 9.8µs
+   24.0 ms show note
+   26.5 ms refresh: 1.3635ms
+   27.5 ms refresh: 15µs
+   28.4 ms refresh: 7.7µs
+   31.5 ms created StickIt.Popup 0x30096
+   48.9 ms cloaked 0x30096
+   71.2 ms created StickIt.Popup 0x20214
+   75.9 ms cloaked 0x20214
+   83.8 ms created StickIt.Popup 0x20218
+   88.4 ms cloaked 0x20218
+   94.8 ms created StickIt.Popup 0x3021a
+  102.0 ms cloaked 0x3021a
+  108.0 ms created StickIt.Popup 0x2021c
+  112.7 ms cloaked 0x2021c
+  118.9 ms created StickIt.Popup 0x2021e
+  123.2 ms created Window Class 0x20220
+  128.1 ms desktop shown: true
+  129.5 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  131.7 ms note Resized(PhysicalSize { width: 330, height: 400 })
+  133.4 ms note Resized(PhysicalSize { width: 330, height: 400 })
+  136.7 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  138.4 ms note Resized(PhysicalSize { width: 340, height: 340 })
+  140.4 ms note Resized(PhysicalSize { width: 340, height: 340 })
+  143.4 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  145.8 ms note Resized(PhysicalSize { width: 280, height: 240 })
+  147.5 ms note Resized(PhysicalSize { width: 280, height: 240 })
+  150.5 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  152.7 ms note Resized(PhysicalSize { width: 300, height: 280 })
+  154.4 ms note Resized(PhysicalSize { width: 300, height: 280 })
+  162.6 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  164.9 ms note Resized(PhysicalSize { width: 300, height: 320 })
+  166.6 ms note Resized(PhysicalSize { width: 300, height: 320 })
+  172.3 ms refresh: 305.8µs
+  173.7 ms refresh: 23.2µs
+  175.1 ms refresh: 16.1µs
+  176.3 ms refresh: 21.4µs
+  178.1 ms refresh: 729.8µs
+  179.2 ms refresh: 14.5µs
+  180.1 ms refresh: 6µs
+  181.4 ms refresh: 14µs
+  182.8 ms refresh: 639.2µs
+  184.3 ms refresh: 493.6µs
+  185.4 ms refresh: 11.6µs
+  186.7 ms refresh: 9.2µs
+  187.6 ms refresh: 4.2µs
+  189.2 ms refresh: 410.3µs
+  190.5 ms refresh: 285µs
+  191.6 ms refresh: 11.2µs
+  192.5 ms refresh: 6µs
+  193.4 ms refresh: 4.6µs
+  194.5 ms refresh: 113.2µs
+  197.1 ms refresh: 1.4061ms
+  198.1 ms refresh: 7.7µs
+  199.1 ms refresh: 2.6µs
+  200.0 ms refresh: 1.9µs
+  201.6 ms refresh: 263.4µs
+  202.7 ms refresh: 121.2µs
+  204.1 ms note RedrawRequested
+  206.3 ms note RedrawRequested
+  209.1 ms note RedrawRequested
+  210.6 ms note RedrawRequested
+  212.4 ms note RedrawRequested
+  295.4 ms uncloaked 0x30096 (painted: true)
+  297.2 ms uncloaked 0x20214 (painted: true)
+  298.7 ms uncloaked 0x20218 (painted: true)
+  300.2 ms uncloaked 0x3021a (painted: true)
+  302.0 ms uncloaked 0x2021c (painted: true)
+  733.9 ms note RedrawRequested
+ 1264.3 ms note RedrawRequested
+ 1794.7 ms note RedrawRequested
+ 2325.1 ms note RedrawRequested
+ 2855.4 ms note RedrawRequested
+ 3386.0 ms note RedrawRequested
+ 3916.2 ms note RedrawRequested
+ 4030.8 ms cloaked 0x20220
+ 4045.8 ms desktop shown: false
+ 4056.3 ms note RedrawRequested
+ 4058.3 ms refresh: 250.9µs
+ 4060.7 ms refresh: 687.7µs
+ 4063.0 ms refresh: 711.2µs
+ 4065.0 ms refresh: 574.5µs
+ 4066.9 ms refresh: 519.4µs
+ 4069.2 ms refresh: 213.5µs
+ 4070.1 ms refresh: 111µs
+ 4071.1 ms refresh: 252.5µs
+ 4072.3 ms refresh: 234.8µs
+ 4073.2 ms refresh: 32µs
+ 4074.5 ms refresh: 76µs
+ 4079.1 ms note RedrawRequested
+ 4080.6 ms note RedrawRequested
+ 4081.9 ms note RedrawRequested
+ 4083.8 ms note RedrawRequested
+ 4085.3 ms note RedrawRequested
+ 4176.5 ms uncloaked 0x20220 (painted: true)
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+application visible: Window Class
+ 6593.0 ms desktop shown: true
+ 6598.1 ms refresh: 133.5µs
+ 6599.6 ms note RedrawRequested

@@ -1,0 +1,41 @@
+
+    Directory: D:\a\_temp\notes
+
+Mode                 LastWriteTime         Length Name
+----                 -------------         ------ ----
+d----            1/1/2027 11:52 AM                .trash
+-a---            1/1/2027 11:52 AM            360 a.md
+-a---            1/1/2027 11:51 AM            187 b.md
+-a---            1/1/2027 11:52 AM            157 c.md
+-a---            1/1/2027 11:43 AM            286 d.md
+-a---            1/1/2027 11:51 AM             47 note-1.md
+-a---            1/1/2027 11:51 AM             46 note-1798804316941.md
+
+    Directory: D:\a\_temp\state
+
+Mode                 LastWriteTime         Length Name
+----                 -------------         ------ ----
+d----            1/1/2027 11:52 AM                589e797e69089ae7
+d----            1/1/2027 11:52 AM                d46d2ca77bcb401d
+
+    Directory: D:\a\_temp\state\589e797e69089ae7
+
+Mode                 LastWriteTime         Length Name
+----                 -------------         ------ ----
+-a---            1/1/2027 11:52 AM          52921 layouts.txt
+
+    Directory: D:\a\_temp\state\d46d2ca77bcb401d
+
+Mode                 LastWriteTime         Length Name
+----                 -------------         ------ ----
+d----            1/1/2027 11:51 AM                shared
+-a---            1/1/2027 11:52 AM            164 layouts.txt
+
+    Directory: D:\a\_temp\state\d46d2ca77bcb401d\shared
+
+Mode                 LastWriteTime         Length Name
+----                 -------------         ------ ----
+-a---            1/1/2027 11:49 AM            394 a.md
+-a---            1/1/2027 11:51 AM            187 b.md
+-a---            1/1/2027 11:49 AM            174 c.md
+

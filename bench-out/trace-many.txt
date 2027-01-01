@@ -1,0 +1,33 @@
+    0.0 ms show note
+   99.3 ms refresh: 98.0373ms
+  123.1 ms refresh: 222.8µs
+  125.1 ms refresh: 197.9µs
+  129.2 ms created StickIt.Popup 0x500a8
+  148.2 ms cloaked 0x500a8
+  170.4 ms created StickIt.Popup 0x4021a
+  175.6 ms created Window Class 0x3021c
+  186.1 ms desktop shown: true
+  188.3 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  190.4 ms note Resized(PhysicalSize { width: 300, height: 320 })
+  193.6 ms note Resized(PhysicalSize { width: 300, height: 320 })
+  200.4 ms refresh: 346.3µs
+  201.7 ms refresh: 167.5µs
+  202.6 ms refresh: 149.1µs
+  204.3 ms refresh: 901.2µs
+  205.5 ms note RedrawRequested
+  294.9 ms uncloaked 0x500a8 (painted: true)
+  735.6 ms note RedrawRequested
+ 1266.0 ms note RedrawRequested
+ 1796.5 ms note RedrawRequested
+ 2327.0 ms note RedrawRequested
+ 2857.5 ms note RedrawRequested
+ 3387.6 ms note RedrawRequested
+ 3918.1 ms note RedrawRequested
+ 4448.2 ms note RedrawRequested
+ 4952.6 ms cloaked 0x3021c
+ 4964.3 ms desktop shown: false
+ 4972.3 ms refresh: 972.9µs
+ 4975.6 ms note RedrawRequested
+ 5068.0 ms uncloaked 0x3021c (painted: true)
+application visible: Window Class
+application visible: Window Class

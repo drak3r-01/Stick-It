@@ -1,0 +1,102 @@
+    0.0 ms show note
+    1.2 ms refresh: 242.1µs
+    3.1 ms refresh: 8.2µs
+    4.9 ms refresh: 4.9µs
+    6.8 ms show note
+   10.5 ms refresh: 2.495ms
+   12.2 ms refresh: 9.7µs
+   13.9 ms refresh: 6.1µs
+   15.5 ms show note
+   17.0 ms refresh: 309.9µs
+   18.6 ms refresh: 9.1µs
+   20.3 ms refresh: 6.5µs
+   21.7 ms show note
+   23.3 ms refresh: 510.8µs
+   25.0 ms refresh: 14.2µs
+   26.7 ms refresh: 7.2µs
+   28.4 ms show note
+   30.5 ms refresh: 1.0411ms
+   32.1 ms refresh: 13.9µs
+   33.9 ms refresh: 7.2µs
+   36.9 ms created StickIt.Popup 0x600a8
+   52.3 ms cloaked 0x600a8
+   73.1 ms created StickIt.Popup 0x4021c
+   77.5 ms cloaked 0x4021c
+   83.5 ms created StickIt.Popup 0x70066
+   87.8 ms cloaked 0x70066
+   93.7 ms created StickIt.Popup 0x40218
+   99.4 ms cloaked 0x40218
+  105.1 ms created StickIt.Popup 0x80192
+  109.1 ms cloaked 0x80192
+  114.8 ms created StickIt.Popup 0x4021e
+  119.0 ms created Window Class 0x30220
+  123.6 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  126.2 ms note Resized(PhysicalSize { width: 330, height: 400 })
+  128.4 ms note Resized(PhysicalSize { width: 330, height: 400 })
+  133.5 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  136.1 ms note Resized(PhysicalSize { width: 340, height: 340 })
+  138.4 ms note Resized(PhysicalSize { width: 340, height: 340 })
+  141.7 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  144.3 ms note Resized(PhysicalSize { width: 280, height: 240 })
+  146.6 ms note Resized(PhysicalSize { width: 280, height: 240 })
+  149.9 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  152.4 ms note Resized(PhysicalSize { width: 300, height: 280 })
+  154.7 ms note Resized(PhysicalSize { width: 300, height: 280 })
+  164.4 ms note Resized(PhysicalSize { width: 136, height: 39 })
+  167.0 ms note Resized(PhysicalSize { width: 300, height: 320 })
+  169.2 ms note Resized(PhysicalSize { width: 300, height: 320 })
+  173.8 ms refresh: 33.7µs
+  175.3 ms refresh: 11.6µs
+  176.5 ms refresh: 5.5µs
+  178.7 ms refresh: 837.2µs
+  180.1 ms refresh: 17.5µs
+  181.4 ms refresh: 14.3µs
+  182.8 ms refresh: 5.8µs
+  184.8 ms refresh: 630µs
+  186.4 ms refresh: 500.5µs
+  187.7 ms refresh: 8.5µs
+  188.9 ms refresh: 4µs
+  190.0 ms refresh: 3.4µs
+  191.6 ms refresh: 375.5µs
+  193.1 ms refresh: 223.7µs
+  194.5 ms refresh: 10.4µs
+  195.8 ms refresh: 7.1µs
+  197.1 ms refresh: 4.6µs
+  198.5 ms refresh: 111.6µs
+  200.6 ms refresh: 827.6µs
+  201.9 ms refresh: 5.4µs
+  203.2 ms refresh: 1.8µs
+  204.5 ms refresh: 1.4µs
+  206.1 ms refresh: 256.3µs
+  207.5 ms refresh: 105.8µs
+  209.5 ms note RedrawRequested
+  212.1 ms note RedrawRequested
+  215.2 ms note RedrawRequested
+  217.3 ms note RedrawRequested
+  219.0 ms note RedrawRequested
+  296.9 ms uncloaked 0x80192 (painted: true)
+  298.7 ms uncloaked 0x600a8 (painted: true)
+  320.3 ms uncloaked 0x4021c (painted: true)
+  322.2 ms uncloaked 0x70066 (painted: true)
+  323.7 ms uncloaked 0x40218 (painted: true)
+  739.5 ms note RedrawRequested
+ 1270.0 ms note RedrawRequested
+ 1800.4 ms note RedrawRequested
+ 2330.5 ms note RedrawRequested
+ 2860.6 ms note RedrawRequested
+ 3391.0 ms note RedrawRequested
+ 3921.2 ms note RedrawRequested
+ 4451.3 ms note RedrawRequested
+ 4981.5 ms note RedrawRequested
+ 5041.9 ms refresh: 154.9µs
+ 5045.0 ms note RedrawRequested
+ 5054.5 ms note RedrawRequested
+ 8563.2 ms note RedrawRequested
+ 8903.0 ms refresh: 717.1µs
+ 8904.4 ms note RedrawRequested
+ 9434.8 ms note RedrawRequested
+ 9789.6 ms refresh: 1.3939ms
+ 9792.8 ms note RedrawRequested
+24025.1 ms refresh: 929.4µs
+24027.0 ms note RedrawRequested
+24557.4 ms note RedrawRequested
